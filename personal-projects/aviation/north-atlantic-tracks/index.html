@@ -2556,20 +2556,22 @@ body.explore #caps, body.explore .card, body.explore #chapter { visibility: hidd
   // the crowd: compact labels for a varied sample of the other aircraft around Speedbird 11J, shown as the neighbours scene opens
   const minis = [];
   {
-    const ref = sample(hero, 512), rv = ll(ref.lat, ref.lon, 1), near = [];
+    const ref = sample(hero, 532), rv = ll(ref.lat, ref.lon, 1), near = [];
     for (const f of F) {
       if (f.cast || !f.airline || !f.from || !f.to) continue;
-      const q = sample(f, 512); if (!q || q.alt < 25000) continue;
-      const d = ll(q.lat, q.lon, 1).angleTo(rv) / DEG; if (d < 11) near.push({ f, d });
+      const q = sample(f, 532); if (!q || q.alt < 25000) continue;
+      const d = ll(q.lat, q.lon, 1).angleTo(rv) / DEG; if (d < 16) near.push({ f, d });
     }
     near.sort((a, b) => a.d - b.d);
     const seenA = new Set(['British Airways', 'American', 'Air France', 'United', 'Delta', 'JetBlue', 'TUI']), seenT = new Set();
-    for (const n of near) if (!seenA.has(n.f.airline) && minis.length < 26) { seenA.add(n.f.airline); seenT.add(n.f.to); minis.push(n.f); }
-    for (const n of near) if (!minis.includes(n.f) && !seenT.has(n.f.to) && minis.length < 26) { seenT.add(n.f.to); minis.push(n.f); }
+    for (const n of near) if (!seenA.has(n.f.airline) && minis.length < 90) { seenA.add(n.f.airline); seenT.add(n.f.to); minis.push(n.f); }
+    for (const n of near) if (!minis.includes(n.f) && !seenT.has(n.f.to) && minis.length < 90) { seenT.add(n.f.to); minis.push(n.f); }
+    for (const n of near) if (!minis.includes(n.f) && minis.length < 90) minis.push(n.f);
     for (const f of minis) {
       f.el = document.createElement('div'); f.el.className = 'tag mini';
       f.el.style.setProperty('--al', AIRLINE_COL[f.cs.slice(0, 3)] || '#7d8a9c');
       f.el.innerHTML = `<em>${f.airline}</em><b>${f.cs}</b> <i>${f.type || ''}</i><span>${f.from} → ${f.to}</span>`;
+      f.mw = 16 + 6 * Math.max(f.airline.length * 1.05, f.cs.length + 1 + (f.type || '').length, f.from.length + f.to.length + 3);  // label width in px, estimated
       $('tags').appendChild(f.el);
     }
   }
@@ -2610,11 +2612,11 @@ body.explore #caps, body.explore .card, body.explore #chapter { visibility: hidd
     { a: 25, b: 60, name: 'Departure', m: t => lerp(370, 383, (t - 25) / 35) },
     { a: 60, b: 95, name: 'The coast', m: t => lerp(383, 430, (t - 60) / 35) },
     { a: 95, b: 140, name: 'The tracks', m: t => lerp(430, 437, (t - 95) / 45) },
-    { a: 140, b: 175, name: 'The plan', m: t => lerp(437, 450, (t - 140) / 35) },
-    { a: 175, b: 220, name: 'Leaving radar', m: t => lerp(450, 505, (t - 175) / 45) },
-    { a: 220, b: 284, name: 'The neighbours', m: t => lerp(505, 542, (t - 220) / 64) },
-    { a: 284, b: 339, name: 'One night', m: t => t < 289 ? lerp(540, 60, ease((t - 284) / 5)) : lerp(60, 1199, (t - 289) / 48) },
-    { a: 339, b: 379, name: 'If something goes wrong', m: t => lerp(560, 574, (t - 339) / 40) },
+    { a: 140, b: 175, name: 'The plan', m: t => lerp(437, 505, ease((t - 140) / 35)) },  // time speeds up so the traffic visibly moves
+    { a: 175, b: 220, name: 'Leaving radar', m: t => lerp(505, 530, (t - 175) / 45) },
+    { a: 220, b: 284, name: 'The neighbours', m: t => lerp(530, 560, (t - 220) / 64) },
+    { a: 284, b: 339, name: 'One night', m: t => t < 289 ? lerp(560, 60, ease((t - 284) / 5)) : lerp(60, 1199, (t - 289) / 48) },
+    { a: 339, b: 379, name: 'If something goes wrong', m: t => lerp(565, 579, (t - 339) / 40) },
     { a: 379, b: 419, name: 'The year', m: t => t < 391 ? lerp(heroLand - 17, heroLand - 0.2, (t - 379) / 12) : t < 407 ? 60 + ((0.022 * Math.pow(t - 391, 2.2)) % 1) * 1139 : 60 + 1139 * 0.62 }
   ];
   const FILM_END = 419;
@@ -2665,9 +2667,9 @@ body.explore #caps, body.explore .card, body.explore #chapter { visibility: hidd
     [125, 139, `With the wind behind it, Speedbird 11J will reach ${heroMaxGS} knots over the ground. New tracks have been published every day for decades.`],
     [143, 157, 'Each flight on the tracks gets a slot: a track, a flight level, a fixed Mach number and a time at the entry point.'],
     [158, 174, 'Since December 2024, Gander no longer issues a separate oceanic clearance. The crew still sends its request an hour or more ahead, and controllers change the level or route if the spacing needs it.'],
-    [179, 188, 'Then the radar ends.', 'big'],
-    [190, 202, 'For decades, crews reported their position by HF radio, and aircraft on the same track were kept about 10 minutes apart.'],
-    [204, 219, 'Since 2019, satellites have picked up each aircraft’s own position broadcast. Gaps on the same track have shrunk to as little as 14 nautical miles.'],
+    [187, 195, 'Then the radar ends.', 'big'],
+    [196, 206.5, 'For decades, crews reported their position by HF radio, and aircraft on the same track were kept about 10 minutes apart.'],
+    [207, 219, 'Since 2019, satellites have picked up each aircraft’s own position broadcast. Gaps on the same track have shrunk to as little as 14 nautical miles.'],
     [185, 219, 'Beyond radar, positions are rebuilt at constant speed along each flight’s track or route', 'note'],
     [223, 232, 'Same ocean. Same hour.', 'big'],
     [234, 243, 'American 100, another 777 bound for Heathrow, level with Speedbird 11J on Track Tango, 60 miles to the north and 2,000 feet lower.'],
@@ -2999,13 +3001,16 @@ body.explore #caps, body.explore .card, body.explore #chapter { visibility: hidd
       { const x = (s.x * 0.5 + 0.5) * W, y = (-s.y * 0.5 + 0.5) * H; placed.push([x, y - 88, x + 160, y]); }
     }
     const miniOp = mode === 'film' ? env(t, 222.5, 234.5, 1.2) : 0;
+    // as many labels as the base film shows on a 1280 x 760 screen, scaled by screen area
+    const miniCap = Math.round(26 * clamp((W * H) / (1280 * 760), 0.45, 3.5));
+    let miniN = 0;
     for (const f of minis) {
-      if (miniOp < 0.01 || !f.now) { f.el.style.display = 'none'; continue; }
+      if (miniOp < 0.01 || !f.now || miniN >= miniCap) { f.el.style.display = 'none'; continue; }
       s.copy(f.pos).project(camera);
       const facing = f.pos.clone().normalize().dot(camera.position.clone().sub(f.pos).normalize()) > 0;
-      const x = (s.x * 0.5 + 0.5) * W, y = (-s.y * 0.5 + 0.5) * H, r = [x, y - 62, x + 120, y];
+      const x = (s.x * 0.5 + 0.5) * W, y = (-s.y * 0.5 + 0.5) * H, r = [x - 4, y - 58, x + f.mw + 6, y + 4];
       if (s.z > 1 || !facing || x < 4 || x > W - 124 || y < 70 || y > H - 120 || placed.some(q => r[0] < q[2] && r[2] > q[0] && r[1] < q[3] && r[3] > q[1])) { f.el.style.display = 'none'; continue; }
-      placed.push(r);
+      placed.push(r); miniN++;
       f.el.style.display = 'block'; f.el.style.opacity = miniOp;
       f.el.style.transform = `translate(${x - 1}px, ${y}px) translateY(calc(-100% - 14px))`;
     }
