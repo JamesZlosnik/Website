@@ -2300,12 +2300,12 @@ body.explore #caps, body.explore .card, body.explore #chapter { visibility: hidd
 
   // Earth
   const earthMat = new THREE.ShaderMaterial({
-    uniforms: { dayT: { value: dayT }, nightT: { value: nightT }, waterT: { value: waterT }, cloudT: { value: cloudT }, sun: { value: sunDir }, camPos: { value: new THREE.Vector3() }, lightK: { value: 1 }, closeK: { value: 0 },
+    uniforms: { dayT: { value: dayT }, nightT: { value: nightT }, waterT: { value: waterT }, cloudT: { value: cloudT }, sun: { value: sunDir }, camPos: { value: new THREE.Vector3() }, lightK: { value: 1 }, closeK: { value: 0 }, moonK: { value: 0 },
       // 500 m NASA Black Marble patches (VIIRS 2016, via GIBS) for the New York and London close-ups: [lonW, latS, lonE, latN]
       nycT: { value: nycT }, nycB: { value: new THREE.Vector4(-76.5, 38.25, -69.75, 42.75) }, lonT: { value: lonT }, lonB: { value: new THREE.Vector4(-4.5, 49.5, 2.25, 54.0) } },
     vertexShader: `varying vec2 vUv; varying vec3 vN; varying vec3 vP;
       void main(){ vUv=uv; vN=normalize(mat3(modelMatrix)*normal); vec4 w=modelMatrix*vec4(position,1.); vP=w.xyz; gl_Position=projectionMatrix*viewMatrix*w; }`,
-    fragmentShader: `uniform sampler2D dayT, nightT, waterT, cloudT; uniform vec3 sun, camPos; uniform float lightK, closeK; uniform sampler2D nycT, lonT; uniform vec4 nycB, lonB; varying vec2 vUv; varying vec3 vN; varying vec3 vP;
+    fragmentShader: `uniform sampler2D dayT, nightT, waterT, cloudT; uniform vec3 sun, camPos; uniform float lightK, closeK, moonK; uniform sampler2D nycT, lonT; uniform vec4 nycB, lonB; varying vec2 vUv; varying vec3 vN; varying vec3 vP;
       float h21(vec2 p){ p=mod(p,289.); return fract(sin(dot(p,vec2(12.9898,78.233)))*43758.5453); }
       float vnoise(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f);
         return mix(mix(h21(i),h21(i+vec2(1,0)),f.x),mix(h21(i+vec2(0,1)),h21(i+vec2(1,1)),f.x),f.y); }
@@ -2328,7 +2328,16 @@ body.explore #caps, body.explore .card, body.explore #chapter { visibility: hidd
           lights*=mix(1.,0.25+1.9*grain*grain,closeK*0.85*(1.-wP));
         }
         lights*=mix(1.,0.62,wP);
-        vec3 nightC=vec3(lum)*vec3(0.035,0.045,0.075)+lights;
+        vec3 nightC=vec3(lum)*vec3(0.035,0.045,0.075)*(1.-0.7*moonK)+lights;
+        if(moonK>0.001){
+          // opening shots: a cool moonlit fill so the continents and the ocean read on the night side
+          float wm=texture2D(waterT,vUv).r;
+          vec2 o=vec2(0.0009,0.0018);
+          float edge=abs(wm-texture2D(waterT,vUv+vec2(o.x,0.)).r)+abs(wm-texture2D(waterT,vUv+vec2(0.,o.y)).r)+abs(wm-texture2D(waterT,vUv-vec2(o.x,0.)).r)+abs(wm-texture2D(waterT,vUv-vec2(0.,o.y)).r);
+          float L=dot(texture2D(dayT,vUv).rgb,vec3(0.3,0.55,0.15)); vec3 land=vec3(0.36,0.42,0.52)*(0.16+0.12*sqrt(L));
+          vec3 sea=vec3(0.018,0.05,0.11);
+          nightC+=moonK*(mix(land,sea,smoothstep(0.3,0.7,wm))+vec3(0.3,0.45,0.6)*smoothstep(0.6,1.6,edge)*0.3)*(1.-0.5*texture2D(cloudT,vUv).r);
+        }
         float cl=texture2D(cloudT,vUv).r;
         vec3 col=mix(nightC*(1.-0.6*cl)+vec3(0.012,0.016,0.026)*cl,dayC,day);
         col=mix(col,vec3(0.9)*max(d,0.),cl*0.55*day);
@@ -2457,14 +2466,24 @@ body.explore #caps, body.explore .card, body.explore #chapter { visibility: hidd
     fragmentShader: `uniform vec3 sites[${SITES.length}]; uniform float R, time, k; varying vec3 vP; varying vec3 vW;
       void main(){
         if(k<0.001) discard;
-        float d=10.;
-        for(int i=0;i<${SITES.length};i++){ d=min(d, acos(clamp(dot(vP,sites[i]),-1.,1.))); }
+        float d=10., sw=0.;
+        for(int i=0;i<${SITES.length};i++){
+          vec3 st=sites[i]; float di=acos(clamp(dot(vP,st),-1.,1.)); d=min(d, di);
+          if(di<R){
+            // a gentle rotating sweep, one turn every 6 s, each site out of step with the others
+            vec3 e=normalize(cross(vec3(0.,1.,0.),st)), nr=cross(st,e), q=vP-st*dot(vP,st);
+            float az=atan(dot(q,nr),dot(q,e));
+            float dl=mod(time*1.047+float(i)*1.7-az,6.2832);
+            float fall=1.-smoothstep(R*0.85,R,di);
+            sw=max(sw,(exp(-dl*1.4)*0.6+exp(-pow(dl/0.03,2.))*1.0)*fall*smoothstep(0.,R*0.06,di));
+          }
+        }
         if(d>R*1.15) discard;
         float inside=1.-smoothstep(R*0.9,R,d);
         float edge=exp(-pow((d-R)/(R*0.025),2.));
         float pulse=pow(1.-fract(d/R*1.2-time*0.15),12.)*inside;
         vec3 v=normalize(cameraPosition-vW); float graze=0.35+0.65*pow(1.-abs(dot(v,vP)),1.5);
-        gl_FragColor=vec4(vec3(0.30,0.95,0.80)*k*(inside*0.04+pulse*0.035+edge*0.5*graze),1.);
+        gl_FragColor=vec4(vec3(0.30,0.95,0.80)*k*(inside*0.04+pulse*0.02+sw*0.5*(0.5+graze)+edge*0.5*graze),1.);
       }`
   });
   const radarMesh = new THREE.Mesh(new THREE.SphereGeometry(rAlt(36000), 256, 128), radarMat);
@@ -2657,8 +2676,9 @@ body.explore #caps, body.explore .card, body.explore #chapter { visibility: hidd
 
   // captions: [a, b, text, class]
   const CAPS = [
-    [5, 13, 'Every night, about 650 airliners leave North America for Europe.', 'big'],
-    [13.5, 22, 'For hours of the crossing, no radar can see them.', 'big'],
+    [3.5, 9.5, 'Every night, about 650 airliners leave North America for Europe.', 'big'],
+    [10, 17, 'Over the open Atlantic there is no radar. For hours, controllers cannot see them.'],
+    [17.5, 24.5, 'So how are they kept safe? This is how.', 'big'],
     [42, 57, 'Speedbird 11J. A Boeing 777, bound for London.'],
     [63, 77, 'Over land and near the coast, every aircraft is a dot on a radar screen.'],
     [79, 93, 'Its neighbours tonight are climbing out too, from New York, Newark and Boston.'],
@@ -2971,6 +2991,7 @@ body.explore #caps, body.explore .card, body.explore #chapter { visibility: hidd
     earthMat.uniforms.camPos.value.copy(camera.position);
     earthMat.uniforms.lightK.value = lerp(0.45, 1, ss(1.03, 1.45, camera.position.length()));
     earthMat.uniforms.closeK.value = 1 - ss(1.04, 1.2, camera.position.length());
+    earthMat.uniforms.moonK.value = mode === 'film' ? 1 - ss(22, 30, t) : 0;
     radarMat.uniforms.k.value = V.radar * clamp((camera.position.length() - 1.02) / 0.5, 0.45, 1);
     radarMat.uniforms.time.value = now / 1000;
     bloom.strength = lerp(0.45, 0.85, ss(1.03, 1.4, camera.position.length()));
