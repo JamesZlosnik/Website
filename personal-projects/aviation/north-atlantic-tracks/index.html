@@ -47,6 +47,17 @@ body { background: var(--space); color: var(--ink); font-family: var(--font-ui);
 .tag em { display: block; font-style: normal; font-family: var(--font-ui); font-size: 10px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink-dim); margin-bottom: 1px; }
 .trk { position: absolute; left: 0; top: 0; font-family: var(--font-data); font-size: 13px; font-weight: 600; color: var(--amber); text-shadow: 0 0 8px #000, 0 0 2px #000; will-change: transform, opacity; }
 .trk.sea { font-size: 11px; font-weight: 400; color: #8fb0d8; }
+.place { position: absolute; left: 0; top: 0; font-family: var(--font-data); white-space: nowrap; text-shadow: 0 0 8px #000, 0 0 3px #000, 0 0 1px #000; will-change: transform, opacity; pointer-events: none; }
+.place::before { content: ""; position: absolute; left: -4px; top: -4px; width: 7px; height: 7px; border-radius: 50%; border: 1.5px solid currentColor; box-sizing: border-box; }
+.place.ap > div { margin: -11px 0 0 9px; background: rgba(0,0,0,.62); padding: 2px 7px 3px; border-left: 2px solid currentColor; }
+.place b { display: block; font-size: 12px; font-weight: 600; letter-spacing: 0.08em; }
+.place span { display: block; font-size: 10px; letter-spacing: 0.04em; color: #e9e4d8; opacity: 0.85; }
+.place.city { color: #f3efe6; }
+.place.city::before { display: none; }
+.place.city b { font-family: var(--font-display); font-stretch: 112%; font-size: 16px; letter-spacing: 0.24em; font-weight: 500; margin: 0; transform: translate(-50%, -44px); }
+.place.ap { color: var(--amber); }
+.place.ap.alt > div { margin-left: 0; transform: translateX(calc(-100% - 9px)); border-left: 0; border-right: 2px solid currentColor; text-align: right; }
+.place.city.alt b { transform: translate(-50%, 24px); }
 .apt { position: absolute; left: 0; top: 0; font-family: var(--font-data); font-size: 11px; letter-spacing: 0.06em; color: var(--teal); text-transform: uppercase; white-space: nowrap; text-shadow: 0 0 6px #000, 0 0 2px #000; will-change: transform, opacity; }
 
 /* chapter label and counters */
@@ -2385,6 +2396,26 @@ body.explore #caps, body.explore .card, body.explore #chapter { visibility: hidd
       fragmentShader: `uniform float op, hi, draw; varying float f; varying float vw;
         void main(){ if(vw>draw) discard; gl_FragColor=vec4(vec3(0.42,0.6,0.85)*(0.8+hi*0.7)*f*op,1.); }`
     })));
+    {
+      const HW = 5.5 * NM, rp = [], ra = [], rw = [], rx = [], idx = [];
+      for (let i = 0; i < sp.length; i++) {
+        const n = sp[i].clone().normalize(), tg = sp[Math.min(sp.length - 1, i + 1)].clone().sub(sp[Math.max(0, i - 1)]);
+        const side = new THREE.Vector3().crossVectors(n, tg).normalize().multiplyScalar(HW * 1.0012);
+        for (const sgn of [-1, 1]) { const q = sp[i].clone().addScaledVector(side, sgn).setLength(1.0011); rp.push(q.x, q.y, q.z); ra.push(a[i]); rw.push(w[i]); rx.push(sgn); }
+        if (i < sp.length - 1) { const k = i * 2; idx.push(k, k + 1, k + 2, k + 1, k + 3, k + 2); }
+      }
+      const rg = new THREE.BufferGeometry();
+      rg.setAttribute('position', new THREE.Float32BufferAttribute(rp, 3)); rg.setAttribute('fade', new THREE.Float32BufferAttribute(ra, 1));
+      rg.setAttribute('wu', new THREE.Float32BufferAttribute(rw, 1)); rg.setAttribute('ax', new THREE.Float32BufferAttribute(rx, 1)); rg.setIndex(idx);
+      const rib = new THREE.Mesh(rg, new THREE.ShaderMaterial({
+        uniforms: { op: shadowU, hi: isHero ? heroTrackU.op : { value: 0 }, draw: drawU },
+        transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
+        vertexShader: `attribute float fade; attribute float wu; attribute float ax; varying float f; varying float vw; varying float vx; void main(){ f=fade; vw=wu; vx=ax; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }`,
+        fragmentShader: `uniform float op, hi, draw; varying float f; varying float vw; varying float vx;
+          void main(){ if(vw>draw) discard; float e=1.-smoothstep(0.35,1.,abs(vx)); gl_FragColor=vec4(vec3(0.42,0.6,0.85)*(0.5+hi*0.5)*e*f*op,1.); }`
+      }));
+      rib.frustumCulled = false; trackGroup.add(rib);
+    }
     const el = document.createElement('div'); el.className = 'trk'; el.textContent = t.k; $('labels').appendChild(el);
     trackLabels.push({ el, pos: ll(t.pts[0][0], t.pts[0][1], rAlt(37000)) });
     for (const q of t.pts.slice(1)) { const e2 = document.createElement('div'); e2.className = 'trk sea'; e2.textContent = t.k; $('labels').appendChild(e2); seaLabels.push({ el: e2, pos: ll(q[0], q[1], 1.0012) }); }
@@ -2513,7 +2544,7 @@ body.explore #caps, body.explore .card, body.explore #chapter { visibility: hidd
   tGeo.setAttribute('position', new THREE.BufferAttribute(tPos, 3));
   tGeo.setAttribute('color', new THREE.BufferAttribute(tCol, 3));
   const trails = new THREE.LineSegments(tGeo, new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
-  trails.frustumCulled = false; scene.add(trails);
+  trails.frustumCulled = false; trails.visible = false; scene.add(trails);  // dots only: trails were distracting
   const COL = { seen: [1.0, 0.93, 0.82], cast: [1.0, 0.69, 0.0] };
 
   // tags and labels
@@ -2543,6 +2574,13 @@ body.explore #caps, body.explore .card, body.explore #chapter { visibility: hidd
     }
   }
   for (const a of arcs) { a.el = document.createElement('div'); a.el.className = 'apt'; a.el.textContent = a.name; $('labels').appendChild(a.el); }
+  // ends of the journey: the airports and their cities, labelled at take-off and landing
+  const PLACES = [
+    { cls: 'ap', html: '<div><b>JFK</b><span>John F. Kennedy Intl</span></div>', lat: 40.641, lon: -73.778, op: t => env(t, 36, 62, 2.5) },
+    { cls: 'city', html: '<b>NEW YORK</b>', lat: 40.78, lon: -73.97, op: t => env(t, 36, 62, 2.5) },
+    { cls: 'ap', html: '<div><b>LHR</b><span>London Heathrow</span></div>', lat: 51.470, lon: -0.454, op: t => env(t, 380, 391.5, 1.5) },
+    { cls: 'city', html: '<b>LONDON</b>', lat: 51.515, lon: -0.10, op: t => env(t, 380, 391.5, 1.5) }
+  ].map(q => { const el = document.createElement('div'); el.className = 'place ' + q.cls; el.innerHTML = q.html; $('labels').appendChild(el); return { ...q, el, pos: ll(q.lat, q.lon, 1.0016) }; });
 
   // post-processing: bloom, then a grade pass for fades, colour drain and vignette
   const composer = new THREE.EffectComposer(renderer);
@@ -2886,7 +2924,7 @@ body.explore #caps, body.explore .card, body.explore #chapter { visibility: hidd
       pCol.set([c[0] * k, c[1] * k, c[2] * k], i * 3); pSize[i] = f.cast ? (f === hero ? 9.5 : 6.5) : 3.6 * (0.55 + 0.45 * V.crowd);
       f.now = p; f.pos = f.pos || new THREE.Vector3(); f.pos.copy(v);
       prev.copy(v);
-      for (let k = 1; k <= TRAIL; k++) {
+      for (let k = 1; k <= (trails.visible ? TRAIL : 0); k++) {
         const q = sample(f, minute - k * STEP); if (!q) break;
         ll(q.lat, q.lon, rAlt(q.alt), w);
         const g = f.cast ? 0.55 : 0.22 * V.crowd * V.crowd, fade = (1 - k / (TRAIL + 1)) * g, fade2 = (1 - (k - 1) / (TRAIL + 1)) * g;
@@ -2977,6 +3015,21 @@ body.explore #caps, body.explore .card, body.explore #chapter { visibility: hidd
       if (s.z > 1) { L.el.style.display = 'none'; continue; }
       L.el.style.display = 'block'; L.el.style.opacity = V.trackLabels;
       L.el.style.transform = `translate(${(s.x * 0.5 + 0.5) * W - 22}px, ${(-s.y * 0.5 + 0.5) * H - 8}px)`;
+    }
+    for (const L of PLACES) {
+      const o = mode === 'film' ? L.op(t) : 0;
+      if (o < 0.01) { L.el.style.display = 'none'; continue; }
+      s.copy(L.pos).project(camera);
+      const facing = L.pos.clone().normalize().dot(camera.position.clone().sub(L.pos).normalize()) > 0;
+      if (s.z > 1 || !facing || Math.abs(s.x) > 0.98 || Math.abs(s.y) > 0.98) { L.el.style.display = 'none'; continue; }
+      const x = (s.x * 0.5 + 0.5) * W, y = (-s.y * 0.5 + 0.5) * H, hit = r => castRects.some(q => r[0] < q[2] && r[2] > q[0] && r[1] < q[3] && r[3] > q[1]);
+      let alt = false, r;
+      if (L.cls === 'ap') { r = [x, y - 14, x + 150, y + 24]; if (hit(r)) { alt = true; r = [x - 150, y - 14, x, y + 24]; } }
+      else { r = [x - 60, y - 58, x + 60, y - 36]; if (hit(r)) { alt = true; r = [x - 60, y + 22, x + 60, y + 44]; } }
+      castRects.push(r);
+      L.el.classList.toggle('alt', alt);
+      L.el.style.display = 'block'; L.el.style.opacity = o;
+      L.el.style.transform = `translate(${x}px, ${y}px)`;
     }
     for (const L of seaLabels) {
       if (V.seaLabels < 0.01) { L.el.style.display = 'none'; continue; }
