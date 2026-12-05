@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>About · Dr. James Zlosnik</title>
+<meta name="description" content="About Dr. James Zlosnik, who leads public health bioinformatics and pathogen genomics at the BC Centre for Disease Control Public Health Laboratory.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,300..900&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/theme.css">
+<link rel="stylesheet" href="../assets/page.css">
+<script src="../assets/theme.js"></script>
+<style>
+main{max-width:1100px;padding-top:clamp(56px,8vw,104px)}
+.intro h1{margin-bottom:22px}
+.intro .big{font-size:clamp(21px,1.9vw,26px);line-height:1.38;color:var(--bone);max-width:40ch;font-weight:450}
+.block{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2.2fr);gap:clamp(20px,4vw,64px);padding:clamp(44px,6vw,72px) 0;border-top:1px solid var(--line)}
+.intro + .block{margin-top:clamp(44px,6vw,72px)}
+.block > h2{font-size:clamp(24px,2.2vw,32px);font-weight:750;font-stretch:118%;line-height:1.1}
+.prose p{color:var(--soft);max-width:62ch}
+.prose p + p{margin-top:1em}
+.roles,.tl,.plain{list-style:none}
+.roles li{padding:0 0 18px}
+.roles h3,.tl h3{font-size:19px;font-weight:650;line-height:1.3}
+.roles p,.tl p{color:var(--muted);font-size:16px}
+.tl li{display:grid;grid-template-columns:120px minmax(0,1fr);gap:4px 24px;padding:18px 0;border-bottom:1px solid var(--line)}
+.tl li:first-child{padding-top:0}
+.tl .when{grid-row:span 2;color:var(--muted);font-size:15px;font-variant-numeric:tabular-nums;padding-top:3px}
+.tl p{grid-column:2}
+.plain li{padding:10px 0;border-bottom:1px solid var(--line);font-size:18px}
+.links{display:flex;flex-wrap:wrap;gap:12px}
+.links a{display:inline-block;padding:12px 18px;border:1px solid var(--line);border-radius:999px;text-decoration:none;font-size:16px;transition:border-color .2s,background .2s}
+.links a:hover{border-color:var(--read);background:var(--raise)}
+.todo{color:var(--signal)}
+.intro .note{margin-top:18px;color:var(--muted);font-size:15px;max-width:60ch}
+@media (max-width:760px){.block{grid-template-columns:1fr}.tl li{grid-template-columns:1fr}.tl p{grid-column:1}.tl .when{grid-row:auto}}
+</style>
+</head>
+<body>
+<nav class="top" aria-label="Main">
+  <a class="mark" href="../">James Zlosnik</a>
+  <ul>
+    <li><a href="../about/" aria-current="page">About</a></li>
+    <li><a href="../vignettes/">Vignettes</a></li>
+    <li><a href="../publications/">Publications</a></li>
+    <li><a href="../writing/">Writing</a></li>
+  </ul>
+</nav>
+<main>
+  <div class="intro">
+    <h1>About</h1>
+    <p class="big">I lead public health bioinformatics and pathogen genomics, building the systems that make genomics a reliable part of public health: in practice, not just in principle.</p>
+    <p class="note">The views expressed on this website are my own and do not reflect the views of my employer.</p>
+  </div>
+
+  <section class="block">
+    <h2>Now</h2>
+    <div>
+      <ul class="roles">
+        <li><h3>Senior Scientist, Bioinformatics</h3><p>BC Centre for Disease Control Public Health Laboratory, Provincial Health Services Authority</p></li>
+        <li><h3>Clinical Assistant Professor</h3><p>Department of Pathology and Laboratory Medicine, University of British Columbia (since 2022)</p></li>
+      </ul>
+      <div class="prose">
+        <p>At the BCCDC Public Health Laboratory I lead bioinformatics across our pathogen genomics portfolio. That work supports surveillance and clinical testing for respiratory viruses, tuberculosis, antimicrobial resistance, healthcare-associated infections, wastewater genomics and emerging pathogens.</p>
+        <p>My role covers the whole life of a genomic workflow: design and validation, integration into the laboratory's quality system, and long-term maintenance once it is part of routine public health practice. My grounding is in translational microbiology and laboratory service delivery, and it shapes how I build.</p>
+        <p>I lead a team of genomics specialists, genomics liaison technical officers and bioinformaticians, and work with the laboratory's medical, clinical and technical staff to develop the BCCDC Pathogen Genomics hub. Since 2026 I have also shared scientific leadership of the informatics side of the genomics program.</p>
+        <p>I joined BCCDC in February 2021 to analyse and report SARS-CoV-2 whole genome sequencing, and became Senior Scientist for bioinformatics that December. It is a job I love.</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="block">
+    <h2>Selected work</h2>
+    <div>
+      <ul class="roles">
+        <li><h3>Clinically accredited genomic assays</h3><p>Led or oversaw the development and accreditation of several new genomic tests, including the laboratory's first accredited workflows for tuberculosis antimicrobial resistance prediction and hepatitis C genotyping.</p></li>
+        <li><h3>Healthcare-associated infection investigations</h3><p>Built the analytical approaches the laboratory uses to investigate suspected transmission in hospitals and care settings.</p></li>
+        <li><h3>Pipelines into routine service</h3><p>Brought pipelines such as influenza A whole genome sequencing and healthcare-associated infection analysis into operational use, and led the move of our analysis to a new high-performance computing cluster.</p></li>
+        <li><h3>Influenza and avian influenza</h3><p>Deeply involved in influenza sequencing programs, including the genomic response to the ongoing H5N1 avian influenza outbreak.</p></li>
+      </ul>
+      <div class="prose"><p>At BCCDC this work has expanded the laboratory's test menu, reduced reliance on external or slower diagnostic pathways, and turned complex bioinformatics into tools that frontline laboratory and clinical teams can use.</p></div>
+      <ul class="roles" style="margin-top:28px">
+        <li><h3>Canadian <em>Burkholderia cepacia</em> complex Research and Referral Repository</h3><p>Ran this national service from 2011 to 2021, giving Canadian cystic fibrosis clinics species- and strain-level identification of <em>Burkholderia</em>. I wrote the business case that made the service free to Canadian hospitals, and use more than doubled. I also managed the wider CF isolate collection of over 20,000 isolates at BC Children's Hospital Research Institute.</p></li>
+      </ul>
+    </div>
+  </section>
+
+  <section class="block">
+    <h2>How I work</h2>
+    <div class="prose">
+      <p>I work closely with laboratory operations, clinical leadership, informatics and academic partners, aligning what is technically possible with public health priorities, budgets and the realities of the workforce.</p>
+      <p>Over my career I have recruited, trained, mentored and supervised many students and scientists. I try to build teams where everyone feels valued and supported, and where we work together.</p>
+      <p>I have collaborated with investigators and clinicians locally and internationally, and organised two international research meetings. As a microbiologist I take safety seriously: I was the longest-serving member of the BC Children's Hospital Research Institute local safety committee, for more than 14 years.</p>
+      <p>My overarching goal is to build infrastructure, both systems and people, that can meet today's challenges and is ready for the threats of the future.</p>
+    </div>
+  </section>
+
+  <section class="block">
+    <h2>Looking ahead</h2>
+    <div class="prose">
+      <p>I am increasingly interested in the role artificial intelligence will play in public health laboratories. I think AI can amplify the impact of bioinformaticians by cutting the time spent on routine software development and technical implementation, leaving more time for biological interpretation, scientific reasoning and better laboratory services.</p>
+      <p>Skilled people will remain the limiting resource. What interests me most is how AI can help laboratories do more with the expertise they already have, while still meeting the practical requirements of governance, validation, reproducibility and security.</p>
+    </div>
+  </section>
+
+  <section class="block">
+    <h2>How I got here</h2>
+    <div>
+      <ol class="tl">
+        <li><span class="when">2021 to now</span><h3>Senior Scientist, Bioinformatics</h3><p>BC Centre for Disease Control Public Health Laboratory. Leading bioinformatics for pathogen genomics; Clinical Assistant Professor at UBC since 2022.</p></li>
+        <li><span class="when">2021</span><h3>Scientist, SARS-CoV-2 Whole Genome Sequencing Analysis and Reporting</h3><p>BC Centre for Disease Control, during the pandemic response.</p></li>
+        <li><span class="when">2020 to 2021</span><h3>Coordinator, COVID-19 Immunology Consortium &ndash; BC</h3><p>Led by Dr. Manish Sadarangani.</p></li>
+        <li><span class="when">2017 to 2021</span><h3>Research Associate</h3><p>Dr. Manish Sadarangani's laboratory at the Vaccine Evaluation Center and Dr. Mark Chilvers' respirology group, Department of Paediatrics, UBC. Co-director, primary scientist and manager of the Canadian <em>Burkholderia cepacia</em> complex Research and Referral Repository.</p></li>
+        <li><span class="when">2010 to 2017</span><h3>Research Associate, Speert Lab</h3><p>Centre for Understanding and Preventing Infection in Children, UBC. Primary scientist and manager of the <em>Burkholderia</em> repository from 2011, project manager for the Centre (over $1 million in equipment and staffing), and ran the laboratory from 2012 during my mentor's semi-retirement.</p></li>
+        <li><span class="when">2006 to 2010</span><h3>Postdoctoral Fellow, Speert Lab</h3><p>University of British Columbia, after moving to Canada in 2006. Research on the <em>Burkholderia cepacia</em> complex and <em>Pseudomonas aeruginosa</em> in cystic fibrosis.</p></li>
+        <li><span class="when">2005 to 2006</span><h3>Postdoctoral Fellow, Williams Lab</h3><p>Department of Life Sciences, Imperial College London.</p></li>
+        <li><span class="when">2001 to 2005</span><h3>PhD and DIC, Molecular Microbiology</h3><p>Imperial College London, supervised by Dr. Huw Williams. Thesis: <em>Cyanide and the cyanide insensitive oxidase in Pseudomonas aeruginosa</em>.</p></li>
+        <li><span class="when">2001</span><h3>BSc (Hons) Microbiology, First Class</h3><p>Cardiff University. Final-year project with Dr. Esh Mahenthiralingam; awarded the Gwen Hughes Prize for final-year performance in microbiology.</p></li>
+      </ol>
+    </div>
+  </section>
+
+  <section class="block">
+    <h2>What I care about</h2>
+    <div>
+      <ul class="plain">
+        <li>Pathogen genomic surveillance</li>
+        <li>Reproducible workflows in Nextflow</li>
+        <li>Validating bioinformatics for accredited labs</li>
+        <li>Antimicrobial resistance</li>
+        <li>Training and capacity building</li>
+        <li>AI in public health laboratories</li>
+      </ul>
+    </div>
+  </section>
+
+  <section class="block">
+    <h2>Outside work</h2>
+    <div class="prose"><p>Away from the lab I am usually on a bike, and the longer the road ride the better; the <a href="../personal-projects/gearup4cf/">Gear Up 4 CF ride</a> is one of them. I am also a keen follower of aviation and geopolitics.</p>
+      <p>I am a huge fan of cats, and of animals in general. Growing up, I wanted to be a veterinary surgeon.</p></div>
+  </section>
+
+  <section class="block">
+    <h2>Get in touch</h2>
+    <div class="links">
+      <a href="https://github.com/JamesZlosnik">GitHub</a>
+      <a href="https://www.linkedin.com/in/jameszlosnik/">LinkedIn</a>
+      <a href="https://orcid.org/0000-0002-9708-9034">ORCID</a>
+      <a href="https://scholar.google.com/citations?user=7I_me1MAAAAJ&amp;hl=en">Google Scholar</a>
+    </div>
+  </section>
+
+  <a class="back" href="../">← Back to home</a>
+</main>
+<footer>
+  <p>Personal website of Dr. James Zlosnik. The views expressed on this website are my own and do not reflect the views of my employer.</p>
+</footer>
+</body>
+</html>

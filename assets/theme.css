@@ -1,0 +1,41 @@
+/* Site colours, shared by the home page and the Work pages
+   (Vignettes, Publications, Writing).
+
+   Default: Midnight navy.
+   White option: visitors can flip it with the switch in the nav bar
+   (assets/theme.js remembers their choice). To make white a page's
+   default instead, add data-theme="white" to its <html> tag, e.g.
+     <html lang="en" data-theme="white">
+   The home page always stays navy.
+
+   Pages under "Beyond the lab" (e.g. personal-projects/gearup4cf/) do not load this file
+   and keep their own formatting. */
+
+:root{
+  --petrol:#0B1430;        /* page background */
+  --petrol-rgb:11,20,48;   /* same colour as R,G,B (see-through nav bar) */
+  --glow:#13204A;          /* slightly lighter centre of the hero */
+  --raise:#15224C;         /* hover / selected background */
+  --line:#22305A;          /* dividing lines and borders */
+  --read:#8FA9B5;          /* hover border */
+  --bone:#E8EEF0;          /* main text */
+  --soft:#B9CAD2;          /* body text */
+  --muted:#7D96A2;         /* secondary text */
+  --signal:#FFD166;        /* highlight (tags, focus ring) */
+  --pad:clamp(20px,4vw,56px);
+}
+
+/* White option */
+:root[data-theme="white"]{
+  color-scheme:light;
+  --petrol:#FFFFFF;
+  --petrol-rgb:255,255,255;
+  --glow:#F4F6FA;
+  --raise:#EEF1F7;
+  --line:#DDE2EC;
+  --read:#9AA6BD;
+  --bone:#0B1430;
+  --soft:#34405E;
+  --muted:#5E6A84;
+  --signal:#8A5A00;
+}

@@ -1,0 +1,875 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dr. James Zlosnik, pathogen genomics for public health</title>
+<meta name="description" content="Dr. James Zlosnik builds the bioinformatics that turns pathogen genomes into public health action.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,300..900&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/theme.css">
+<style>
+/* Home page colours: Midnight navy (overrides assets/theme.css) */
+:root{--petrol:#0B1430;--petrol-rgb:11,20,48;--glow:#13204A;--raise:#15224C;--line:#22305A}
+*{box-sizing:border-box;margin:0;padding:0}
+html{background:var(--petrol);color:var(--bone);font-family:Archivo,system-ui,sans-serif;-webkit-font-smoothing:antialiased;scroll-behavior:smooth}
+@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+body{font-size:18px;line-height:1.55}
+a{color:inherit}
+:focus-visible{outline:2px solid var(--signal);outline-offset:3px;border-radius:2px}
+.skip{position:absolute;left:-9999px}
+.skip:focus{left:16px;top:16px;z-index:100;background:var(--bone);color:var(--petrol);padding:8px 12px}
+.vh{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+
+/* nav */
+nav.top{position:fixed;inset:0 0 auto 0;z-index:20;display:flex;justify-content:space-between;align-items:center;padding:20px var(--pad);font-size:15px;transition:background .4s}
+nav.top.solid{background:rgba(var(--petrol-rgb),.86);backdrop-filter:blur(8px)}
+nav.top .mark{font-weight:700;font-stretch:115%;text-decoration:none;opacity:0;transition:opacity .4s}
+nav.top.scrolled .mark{opacity:1}
+nav.top ul{display:flex;gap:clamp(14px,2.4vw,30px);list-style:none}
+nav.top ul a{text-decoration:none;color:var(--muted);transition:color .2s}
+nav.top ul a:hover{color:var(--bone)}
+
+/* story */
+#story{position:relative;height:760vh}
+.stage{position:sticky;top:0;height:100vh;height:100svh;overflow:hidden;
+  background:radial-gradient(120% 90% at 70% 45%,var(--glow) 0%,var(--petrol) 60%)}
+canvas#c{position:absolute;inset:0;width:100%;height:100%;display:block}
+
+.hero-copy{position:absolute;left:var(--pad);top:50%;width:min(40vw,620px);opacity:0;transform:translateY(calc(-50% + 10px));transition:opacity .8s,transform .8s}
+.hero-copy.on{opacity:1;transform:translateY(-50%)}
+.hero-copy .headline{font-size:clamp(44px,5.4vw,88px);font-weight:800;font-stretch:118%;line-height:.98;letter-spacing:-.015em;text-wrap:balance;margin-bottom:clamp(22px,3vh,36px)}
+.hero-copy .name{font-size:clamp(19px,1.6vw,23px);font-weight:650;font-stretch:110%;margin-bottom:6px}
+.hero-copy .role{color:var(--muted);font-size:16px;line-height:1.5;max-width:44ch}
+@media (max-width:819px){
+  .hero-copy{top:auto;bottom:84px;right:var(--pad);width:auto;transform:translateY(10px)}
+  .hero-copy.on{transform:none}
+  .hero-copy .headline{font-size:clamp(38px,11vw,52px)}
+}
+
+.cue{position:absolute;bottom:28px;left:var(--pad);color:var(--muted);font-size:14px;display:flex;align-items:center;gap:12px;transition:opacity .5s}
+.cue.off{opacity:0}
+.cue i{display:block;width:1px;height:34px;background:var(--muted);transform-origin:top;animation:cue 2.4s ease-in-out infinite}
+@keyframes cue{0%{transform:scaleY(0)}45%{transform:scaleY(1)}100%{transform:scaleY(1);opacity:0}}
+@media (prefers-reduced-motion:reduce){.cue i{animation:none}}
+
+.captions{position:absolute;left:var(--pad);top:50%;width:min(31vw,390px)}
+.cap{position:absolute;left:0;top:0;transform:translateY(-40%);opacity:0;transition:opacity .5s,transform .5s;pointer-events:none}
+.cap.on{opacity:1;transform:translateY(-50%)}
+.cap .n{display:block;font-size:15px;color:var(--muted);font-variant-numeric:tabular-nums;margin-bottom:10px}
+.cap h2{font-size:clamp(36px,3.8vw,56px);font-weight:800;font-stretch:122%;line-height:1;letter-spacing:-.01em;margin-bottom:18px}
+.cap p{color:var(--soft);font-size:18px;line-height:1.5;max-width:31ch}
+.cap.sig h2{color:var(--signal)}
+
+.steps{position:absolute;left:var(--pad);bottom:30px;display:flex;gap:6px;opacity:0;transition:opacity .4s}
+.steps.on{opacity:1}
+.steps i{display:block;width:26px;height:2px;background:var(--line);transition:background .3s}
+.steps i.on{background:var(--bone)}
+.play{position:absolute;right:var(--pad);bottom:22px;z-index:5;display:flex;align-items:center;gap:10px;padding:9px 16px 9px 13px;
+  font:500 14px Archivo,system-ui,sans-serif;color:var(--bone);background:rgba(var(--petrol-rgb),.6);border:1px solid var(--line);border-radius:999px;cursor:pointer;backdrop-filter:blur(6px);transition:border-color .2s}
+.play:hover{border-color:var(--read)}
+.play b{display:block;width:10px;height:12px;background:var(--bone);clip-path:polygon(0 0,100% 50%,0 100%)}
+.play[data-state="playing"] b{clip-path:none;background:none;box-sizing:border-box;border-left:3px solid var(--bone);border-right:3px solid var(--bone)}
+.play[data-state="done"] b{width:12px;clip-path:none;background:none;border:2px solid var(--bone);border-left-color:transparent;border-radius:50%;height:12px}
+.sim{position:absolute;right:var(--pad);bottom:70px;font-size:13px;color:var(--muted);opacity:0;transition:opacity .4s}
+.sim.on{opacity:1}
+
+@media (max-width:819px){
+  nav.top ul{gap:14px;font-size:14px}
+  nav.top .mark{display:none}
+  .captions{top:auto;bottom:64px;right:var(--pad);width:auto}
+  .cap{top:auto;bottom:0;transform:translateY(10px)}
+  .cap.on{transform:none}
+  .cap h2{font-size:34px;margin-bottom:10px}
+  .cap p{font-size:16px}
+  .sim{top:62px;bottom:auto}
+  .play{bottom:18px;padding:8px 14px 8px 12px;font-size:13px}
+}
+
+/* content */
+main.content{position:relative;z-index:2;background:var(--petrol)}
+section.block{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);gap:clamp(24px,5vw,88px);
+  padding:clamp(64px,9vw,120px) var(--pad);border-top:1px solid var(--line)}
+section.block > h2{font-size:clamp(28px,2.6vw,38px);font-weight:750;font-stretch:118%;line-height:1.05;letter-spacing:-.005em}
+.prose p{max-width:62ch;color:var(--soft)}
+.prose p + p{margin-top:1em}
+.prose p.big{font-size:clamp(21px,1.9vw,26px);line-height:1.38;color:var(--bone);font-weight:450}
+.list{list-style:none}
+.list li{padding:22px 0;border-bottom:1px solid var(--line);display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 24px;align-items:baseline}
+.list li:first-child{padding-top:0}
+.list h3{font-size:21px;font-weight:650;font-stretch:105%;line-height:1.25}
+.list p{grid-column:1/-1;color:var(--muted);font-size:16px;max-width:60ch}
+.list .meta{color:var(--muted);font-size:15px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.list a{text-decoration:none}
+.list a:hover h3{text-decoration:underline;text-underline-offset:4px;text-decoration-thickness:1px}
+.more{display:inline-block;margin-top:26px;color:var(--bone);font-size:16px;text-underline-offset:4px}
+.cols{display:grid;grid-template-columns:1fr 1fr;gap:clamp(24px,4vw,56px)}
+.cols h3{font-size:16px;font-weight:600;color:var(--muted);margin-bottom:14px}
+.cols ul{list-style:none}
+.plain{list-style:none}
+.plain li{padding:10px 0;border-bottom:1px solid var(--line);font-size:18px}
+.cols li{padding:10px 0;border-bottom:1px solid var(--line);font-size:18px}
+.links{display:flex;flex-wrap:wrap;gap:12px}
+.links a{display:inline-block;padding:12px 18px;border:1px solid var(--line);border-radius:999px;text-decoration:none;font-size:16px;transition:border-color .2s,background .2s}
+.links a:hover{border-color:var(--read);background:var(--raise)}
+footer{padding:36px var(--pad) 48px;border-top:1px solid var(--line);color:var(--muted);font-size:14px;display:flex;flex-wrap:wrap;justify-content:space-between;gap:12px 32px}
+footer p{max-width:70ch}
+@media (max-width:819px){
+  section.block{grid-template-columns:1fr}
+  .cols{grid-template-columns:1fr}
+}
+</style>
+</head>
+<body>
+<a class="skip" href="#about">Skip to content</a>
+
+<nav class="top" aria-label="Main">
+  <a class="mark" href="#top">James Zlosnik</a>
+  <ul>
+    <li><a href="about/">About</a></li>
+    <li><a href="vignettes/">Vignettes</a></li>
+    <li><a href="publications/">Publications</a></li>
+    <li><a href="writing/">Writing</a></li>
+    <li><a href="#beyond">Beyond the lab</a></li>
+  </ul>
+</nav>
+
+<header id="story">
+  <div class="stage" id="top">
+    <canvas id="c" aria-hidden="true"></canvas>
+    <h1 class="vh">Dr. James Zlosnik: from pathogen to public health action</h1>
+
+    <div class="hero-copy">
+      <p class="headline">From pathogen to public health action.</p>
+      <p class="name">Dr. James Zlosnik</p>
+      <p class="role">Pathogen genomics and bioinformatics. Clinical Assistant Professor, Department of Pathology and Laboratory Medicine, University of British Columbia.</p>
+    </div>
+    <div class="cue"><i></i><span>Scroll to follow one pathogen from specimen to decision</span></div>
+    <button class="play" type="button" data-state="paused" aria-label="Play the animated tour"><b aria-hidden="true"></b><span>Play</span></button>
+
+    <div class="captions" aria-live="polite">
+      <div class="cap"><span class="n">1 of 6</span><h2>Reads</h2><p>Its DNA becomes millions of short fragments. Raw, noisy, and full of information.</p></div>
+      <div class="cap"><span class="n">2 of 6</span><h2>Genome</h2><p>Two routes to a genome. Bacteria such as a CPO are assembled de novo. Viruses such as SARS-CoV-2 are sequenced as overlapping amplicons and mapped to a reference.</p></div>
+      <div class="cap"><span class="n">3 of 6</span><h2>Typing</h2><p>What is it, which lineage, and what can it resist? Species, sequence type and resistance genes, read straight from the genome.</p></div>
+      <div class="cap"><span class="n">4 of 6</span><h2>Relatedness</h2><p>Placed among its relatives, a genome shows where it sits in the wider picture.</p></div>
+      <div class="cap sig"><span class="n">5 of 6</span><h2>Signal</h2><p>Genomes that are nearly identical stand out: likely linked cases, surfaced while there is still time to act.</p></div>
+      <div class="cap"><span class="n">6 of 6</span><h2>Action</h2><p>The point of the pipeline is a decision. Validated, timely evidence that public health teams can use.</p></div>
+    </div>
+    <div class="steps" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></div>
+    <p class="sim">Illustration uses simulated data</p>
+  </div>
+</header>
+
+<main class="content">
+  <section class="block" id="about">
+    <h2>About</h2>
+    <div class="prose">
+      <p class="big">I work where microbiology, software and public health meet: making pathogen genomics fast, reproducible and dependable enough to inform real decisions.</p>
+      <p>I am a Clinical Assistant Professor in the Department of Pathology and Laboratory Medicine at the University of British Columbia, and Senior Scientist for pathogen bioinformatics at the BC Centre for Disease Control Public Health Laboratory.</p>
+      <p>My interests run from the bench to the pipeline: building validated Nextflow workflows, designing quality systems for bioinformatics in an accredited laboratory, and training the people who will run them. </p>
+      <a class="more" href="about/">More about me</a>
+    </div>
+  </section>
+
+  <section class="block" id="work">
+    <h2>Work</h2>
+    <div>
+      <ul class="list">
+        <li><a href="vignettes/"><h3>Vignettes</h3></a><span class="meta">Coming soon</span><p>Short interactive explainers on pathogen genomics, from reads to trees.</p></li>
+        <li><a href="publications/"><h3>Publications</h3></a><span class="meta">61 papers</span><p>Journal papers from 2004 to the present, from cystic fibrosis pathogens to genomic surveillance.</p></li>
+        <li><a href="writing/"><h3>Writing</h3></a><span class="meta">Coming soon</span><p>Notes and essays on bioinformatics in public health laboratories.</p></li>
+      </ul>
+    </div>
+  </section>
+
+  <section class="block" id="interests">
+    <h2>Research interests</h2>
+    <div>
+      <ul class="plain">
+        <li>Pathogen genomic surveillance</li>
+        <li>Reproducible workflows in Nextflow</li>
+        <li>Validating bioinformatics for accredited labs</li>
+        <li>Antimicrobial resistance</li>
+        <li>Training and capacity building</li>
+      </ul>
+    </div>
+  </section>
+
+  <section class="block" id="beyond">
+    <h2>Beyond the lab</h2>
+    <div>
+      <ul class="list">
+        <li><a href="personal-projects/gearup4cf/"><h3>The Gear Up 4 CF ride</h3></a><span class="meta">Personal project</span><p>An interactive route map and elevation profile for the Gear Up 4 CF ride.</p></li>
+      </ul>
+    </div>
+  </section>
+
+  <section class="block" id="elsewhere">
+    <h2>Elsewhere</h2>
+    <div class="links">
+      <a href="https://www.linkedin.com/in/jameszlosnik/">LinkedIn</a><a href="https://github.com/JamesZlosnik">GitHub</a><a href="https://orcid.org/0000-0002-9708-9034">ORCID</a><a href="https://scholar.google.com/citations?user=7I_me1MAAAAJ&amp;hl=en">Google Scholar</a>
+    </div>
+  </section>
+
+  <footer>
+    <p>Personal website of Dr. James Zlosnik. The views expressed on this website are my own and do not reflect the views of my employer. Animations use simulated data.</p>
+    <p>© <span id="yr">2026</span></p>
+  </footer>
+</main>
+
+<script>
+(async function(){
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const cv = document.getElementById('c'), ctx = cv.getContext('2d');
+  const story = document.getElementById('story'), stageEl = story.querySelector('.stage');
+  const hero = document.querySelector('.hero-copy'), cue = document.querySelector('.cue');
+  const caps = [...document.querySelectorAll('.cap')], steps = [...document.querySelectorAll('.steps i')];
+  const stepsEl = document.querySelector('.steps'), sim = document.querySelector('.sim'), nav = document.querySelector('nav.top');
+  document.getElementById('yr').textContent = new Date().getFullYear();
+
+  // palette: reads, signal, dim, bone ; SNP ticks in IGV-like base colours A C G T
+  // 0 reads, 1 signal, 2 dim, 3 bone, 4+ one hue per organism
+  const ORG = ['#FF7A6B', '#3FD0C9', '#B49BFF', '#FF9F43', '#7EDC8A', '#FF6FB5', '#5AA9FF', '#E9C98F'];
+  const COL = ['#8FA9B5', '#FFD166', '#34477A', '#E8EEF0', ...ORG];
+  const SNPC = ['#3DBE7A', '#4A90E2', '#E07B39', '#E5484D'];
+  const clamp = (v, a = 0, b = 1) => v < a ? a : v > b ? b : v;
+  const lerp = (a, b, t) => a + (b - a) * t;
+  const ease = t => t < .5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+  const angDiff = (a, b) => { let d = (b - a) % Math.PI; if (d > Math.PI / 2) d -= Math.PI; if (d < -Math.PI / 2) d += Math.PI; return d; };
+  function mulberry(a){ return function(){ a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+  function shuffle(arr, R){ for (let i = arr.length - 1; i > 0; i--){ const j = Math.floor(R() * (i + 1)); [arr[i], arr[j]] = [arr[j], arr[i]]; } return arr; }
+
+  try {
+    await Promise.race([
+      Promise.all([document.fonts.load('800 100px Archivo'), document.fonts.load('500 20px Archivo')]),
+      new Promise(r => setTimeout(r, 2500))
+    ]);
+  } catch (e) {}
+
+  let W, H, dpr, mobile, box, full, N, nameCount, P, cur, ring, amp, cbox, epi;
+  const MAXN = 3600;
+
+  function layout(){
+    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    W = stageEl.clientWidth; H = stageEl.clientHeight;
+    cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    mobile = W < 820;
+    const pad = Math.max(20, Math.min(56, W * 0.04));
+    box = mobile ? { x: pad, y: 78, w: W - 2 * pad, h: H * 0.5 }
+                 : { x: W * 0.40, y: H * 0.13, w: W * 0.56, h: H * 0.74 };
+    full = { x: 0, y: 0, w: W, h: H };
+    build(pad);
+  }
+
+  // Pathogens drawn as filled shapes, then sampled row by row into reads (a pileup texture)
+  const CAST = [
+    { name: 'SARS-CoV-2', it: false }, { name: 'Influenza', it: false }, { name: 'Measles', it: false },
+    { name: 'Mpox', it: false }, { name: 'CPO', it: false }, { name: 'MRSA', it: false },
+    { name: 'C. difficile', it: true }, { name: 'M. tuberculosis', it: true }
+  ];
+  let labels = [];
+  function buildMicrobes(pad, R){
+    const A = mobile ? { x: pad, y: 72, w: W - 2 * pad, h: H * 0.47 }
+                     : { x: W * 0.43, y: H * 0.1, w: W * 0.54, h: H * 0.78 };
+    const S = Math.min(A.w, A.h) * (mobile ? 0.95 : 1);
+    const off = document.createElement('canvas'), oc = off.getContext('2d');
+    off.width = Math.ceil(W); off.height = Math.ceil(H);
+    oc.lineCap = 'round'; oc.lineJoin = 'round';
+    const P_ = (fx, fy) => [A.x + fx * A.w, A.y + fy * A.h];
+    const col = g => `rgb(${40 + g * 25},0,0)`;
+    const rr = (x, y, w, h, r) => { oc.beginPath(); if (oc.roundRect) oc.roundRect(x, y, w, h, r); else oc.rect(x, y, w, h); };
+
+    // enveloped virus: (optionally wobbly) sphere with surface spikes
+    function virus(g, fx, fy, r, spikes, spLen, knob, wob, lw){
+      const [cx, cy] = P_(fx, fy), rad = th => r * S * (1 + wob * Math.sin(th * 3 + g) + wob * 0.6 * Math.sin(th * 5 + 1));
+      oc.fillStyle = oc.strokeStyle = col(g);
+      oc.beginPath();
+      for (let q = 0; q <= 90; q++){ const th = q / 90 * Math.PI * 2; oc.lineTo(cx + Math.cos(th) * rad(th), cy + Math.sin(th) * rad(th)); }
+      oc.fill();
+      oc.lineWidth = lw;
+      for (let j = 0; j < spikes; j++){
+        const th = j / spikes * Math.PI * 2 + 0.13, r1 = rad(th) - 1, r2 = r1 + spLen * S;
+        oc.beginPath(); oc.moveTo(cx + Math.cos(th) * r1, cy + Math.sin(th) * r1); oc.lineTo(cx + Math.cos(th) * r2, cy + Math.sin(th) * r2); oc.stroke();
+        if (knob){ oc.beginPath(); oc.arc(cx + Math.cos(th) * r2, cy + Math.sin(th) * r2, knob * S, 0, Math.PI * 2); oc.fill(); }
+      }
+    }
+    // rod-shaped bacterium
+    function rod(g, fx, fy, len, wid, rot){
+      const [cx, cy] = P_(fx, fy);
+      oc.save(); oc.translate(cx, cy); oc.rotate(rot); oc.fillStyle = col(g);
+      rr(-len * S / 2, -wid * S / 2, len * S, wid * S, wid * S / 2); oc.fill();
+      oc.restore();
+    }
+    // mpox: brick-shaped orthopoxvirus with surface tubules
+    function pox(g, fx, fy, w, h, rot){
+      const [cx, cy] = P_(fx, fy);
+      oc.save(); oc.translate(cx, cy); oc.rotate(rot); oc.fillStyle = col(g);
+      rr(-w * S / 2, -h * S / 2, w * S, h * S, h * S * 0.32); oc.fill();
+      oc.globalCompositeOperation = 'destination-out'; oc.lineWidth = Math.max(1.6, S * 0.005);
+      for (let k = -4; k <= 4; k++){
+        oc.beginPath();
+        for (let q = 0; q <= 30; q++){ const u = q / 30; oc.lineTo((u - 0.5) * w * S * 0.84, k * h * S * 0.1 + Math.sin(u * 14 + k) * S * 0.006); }
+        oc.stroke();
+      }
+      oc.restore();
+    }
+
+    // SARS-CoV-2: club-shaped spikes
+    virus(0, 0.13, 0.17, 0.075, 16, 0.04, 0.016, 0, Math.max(2.5, S * 0.011));
+    // Influenza: dense short HA/NA spikes on a slightly irregular envelope
+    virus(1, 0.50, 0.14, 0.066, 34, 0.026, 0.006, 0.035, 2.4);
+    // Measles: larger, pleomorphic, with a fine fringe
+    virus(2, 0.86, 0.20, 0.092, 48, 0.017, 0, 0.06, 2);
+    // Mpox
+    pox(3, 0.19, 0.52, 0.2, 0.14, 0.22);
+    // CPO: Enterobacterales rod plus the plasmid that carries the carbapenemase
+    rod(4, 0.55, 0.47, 0.25, 0.1, -0.22);
+    { const [px, py] = P_(0.69, 0.33); oc.strokeStyle = col(4); oc.lineWidth = Math.max(2.5, S * 0.011);
+      oc.beginPath(); oc.arc(px, py, S * 0.035, 0, Math.PI * 2); oc.stroke(); }
+    // MRSA: grape-like cluster of cocci
+    { oc.fillStyle = col(5); const [cx, cy] = P_(0.87, 0.54), d = S * 0.032 * 1.9;
+      [[0,0],[1,0],[-1,0],[0.5,0.87],[-0.5,0.87],[0.5,-0.87],[-0.5,-0.87],[1.5,0.87],[0,1.74],[1,-1.74]].forEach(([u, v]) => {
+        oc.beginPath(); oc.arc(cx + u * d, cy + v * d, S * 0.032, 0, Math.PI * 2); oc.fill(); }); }
+    // C. difficile: long rod with a swollen terminal spore
+    { const [cx, cy] = P_(0.30, 0.84), len = 0.3 * S, rot = 0.1;
+      rod(6, 0.30, 0.84, 0.3, 0.06, rot);
+      oc.save(); oc.translate(cx, cy); oc.rotate(rot); oc.fillStyle = col(6);
+      oc.beginPath(); oc.ellipse(len / 2 - S * 0.035, 0, S * 0.045, S * 0.042, 0, 0, Math.PI * 2); oc.fill(); oc.restore(); }
+    // M. tuberculosis: slender rods aligned in a serpentine cord
+    for (let k = 0; k < 6; k++) rod(7, 0.64 + k * 0.058, 0.83 + Math.sin(k * 1.2) * 0.035, 0.12, 0.026, 0.12 + 0.35 * Math.cos(k * 1.2));
+
+    const img = oc.getImageData(0, 0, off.width, off.height).data, ow = off.width;
+    const alphaAt = (x, y) => (x < 0 || y < 0 || x >= ow || y >= off.height) ? 0 : img[(y * ow + x) * 4 + 3];
+    const grpAt = (x, y) => Math.round((img[(y * ow + x) * 4] - 40) / 25);
+    const rowH = mobile ? 2.8 : 3.3, slots = [];
+    const bb = CAST.map(() => ({ x1: 1e9, x2: -1e9, y2: -1e9 }));
+    function chop(a, b, y, g){
+      let x = a;
+      while (x < b - 1){
+        let L = Math.min(b - x, 6 + R() * 12);
+        if (b - x - L < 5) L = b - x;
+        const mx = Math.round(x + L / 2);
+        const edge = x === a || x + L >= b || alphaAt(mx, y - 5) < 128 || alphaAt(mx, y + 5) < 128;
+        slots.push([x + L / 2, y, Math.max(1.5, L - 1.6), g, edge ? 1 : 0.5]);
+        if (bb[g]){ bb[g].x1 = Math.min(bb[g].x1, x); bb[g].x2 = Math.max(bb[g].x2, x + L); bb[g].y2 = Math.max(bb[g].y2, y); }
+        x += L;
+      }
+    }
+    for (let y = Math.max(0, Math.floor(A.y - S * 0.12)); y < Math.min(off.height, A.y + A.h + S * 0.12); y += rowH){
+      const yy = Math.round(y); let run = -1, rg = -1;
+      for (let x = 0; x <= ow; x++){
+        const on = x < ow && alphaAt(x, yy) > 128, g = on ? grpAt(x, yy) : -1;
+        if (on && run < 0){ run = x; rg = g; }
+        else if (run >= 0 && (!on || g !== rg)){ chop(run, x, yy, rg); run = on ? x : -1; rg = g; }
+      }
+    }
+    labels = bb.map((b, g) => ({ g, x: (b.x1 + b.x2) / 2, y: b.y2 + (mobile ? 13 : 18) }));
+    return slots;
+  }
+
+  function build(pad){
+    const R = mulberry(7);
+    const slots = shuffle(buildMicrobes(pad, R), R);
+    const base = mobile ? 1600 : (W < 1200 ? 2400 : 2900);
+    N = Math.min(MAXN, Math.max(base, slots.length));
+    if (slots.length > N) slots.length = N;
+    nameCount = slots.length;
+    const F = () => new Float32Array(N);
+    P = { nx: F(), ny: F(), nl: F(), ng: new Uint8Array(N), na: F(), sx: F(), sy: F(), sl: F(), sp: F(), d: F(), snp: new Int8Array(N), spos: F(),
+          th: F(), rr: F(), rl: F(), tx: F(), ty: F(), ta: F(), tl: F(), tc: new Uint8Array(N),
+          yx: F(), yy: F(), ya: F(), yl: F(), yal: F(), yc: new Uint8Array(N), ud: F(), td: F(),
+          am: new Uint8Array(N), gx: F(), gy: F(), gl: F(),
+          ex: F(), ey: F(), el: F(), ek: new Uint8Array(N) };
+    const rows = 120;
+    for (let i = 0; i < N; i++){
+      P.d[i] = R();
+      P.sx[i] = R();
+      const row = Math.floor(R() * rows);
+      P.sy[i] = (row + 0.5) / rows;
+      P.sl[i] = 6 + R() * 16;
+      P.sp[i] = 18 + ((row * 37) % 23) * 2.2 + R() * 6;
+      P.snp[i] = R() < 0.13 ? Math.floor(R() * 4) : -1;
+      P.spos[i] = 0.15 + R() * 0.7;
+      if (i < nameCount){ P.nx[i] = slots[i][0]; P.ny[i] = slots[i][1]; P.nl[i] = slots[i][2]; P.ng[i] = slots[i][3]; P.na[i] = slots[i][4]; }
+    }
+
+    // Genome stage, two routes.
+    // De novo: CPO reads assemble into a closed circular chromosome.
+    // Reference-based: SARS-CoV-2 reads pile onto tiled, overlapping amplicons along a linear reference.
+    const ringIdx = [], ampIdx = [];
+    for (let i = 0; i < N; i++){ P.am[i] = R() < 0.34 ? 1 : 0; (P.am[i] ? ampIdx : ringIdx).push(i); }
+    const zoneH = box.h * 0.6, zone = Math.min(box.w, zoneH);
+    const cx = box.x + box.w * (mobile ? 0.62 : 0.58), cy = box.y + zoneH * 0.55;
+    const R0 = zone * 0.24;
+    const bins = Math.max(24, Math.floor(2 * Math.PI * R0 / 14));
+    const meanDepth = ringIdx.length / bins;
+    const step = Math.min(2.4, Math.max(0.9, (zone / 2 * 0.95 - R0 - 6) / (meanDepth * 1.3)));
+    const counts = new Int16Array(bins);
+    ringIdx.forEach(i => {
+      const b = Math.floor(R() * bins), layer = counts[b]++;
+      P.th[i] = ((b + 0.5 + (R() - 0.5) * 0.5) / bins) * Math.PI * 2;
+      P.rr[i] = R0 + layer * step;
+      P.rl[i] = Math.min(13, 2 * Math.PI * P.rr[i] / bins * 0.85);
+    });
+    ring = { cx, cy, R0 };
+    const ax0 = box.x + box.w * 0.03, ax1 = box.x + box.w * 0.97, yref = box.y + box.h * 0.83;
+    const nA = mobile ? 14 : 24, ovl = 0.22, uw = (ax1 - ax0) / (nA + ovl), drop = Math.floor(nA * 0.62);
+    const wts = Array.from({ length: nA }, (_, j) => j === drop ? 0 : 0.55 + R() * 0.9);
+    const wsum = wts.reduce((x, y) => x + y, 0), depth = new Int16Array(nA);
+    const asg = ampIdx.map(i => { let u = R() * wsum, j = 0; while (u > wts[j] && j < nA - 1){ u -= wts[j]; j++; } return [i, j, depth[j]++]; });
+    let maxD = 1; depth.forEach(d => maxD = Math.max(maxD, d));
+    // paired reads: one anchored at each primer end of the amplicon, sharing a row
+    const prow = Math.ceil(maxD / 2), ast = Math.min(3.2, box.h * (mobile ? 0.12 : 0.14) / prow);
+    asg.forEach(([i, j, layer]) => {
+      const a0 = ax0 + j * uw + 1, a1 = ax0 + (j + 1 + ovl) * uw - 1, w = a1 - a0, len = w * (0.38 + R() * 0.14);
+      const s0 = layer % 2 ? a1 - len : a0, row = Math.floor(layer / 2);
+      P.gx[i] = s0 + len / 2; P.gl[i] = len;
+      P.gy[i] = yref + (j % 2 ? 1 : -1) * (5 + row * ast);   // primer pool 1 above the reference, pool 2 below
+    });
+    amp = { ax0, ax1, yref, uw, nA, drop, ovl, h: prow * ast + 5,
+            g0: ax0 + (drop + ovl) * uw, g1: ax0 + (drop + 1) * uw };   // region with no coverage
+
+    buildTyping();
+    buildTree();
+    buildEpi();
+
+    cur = { x: F(), y: F(), a: F(), l: F(), al: F(), c: new Uint8Array(N) };
+    snapNext = true;
+  }
+
+  function buildTree(){
+    const R = mulberry(23);
+    function make(n, sc, cl){
+      const node = { bl: sc * (0.25 + R() * 0.75), cl };
+      if (n > 1){ const k = 1 + Math.floor(R() * (n - 1)); node.kids = [make(k, sc, cl), make(n - k, sc, cl)]; }
+      return node;
+    }
+    const cluster = make(9, 0.07, true); cluster.bl = 0.35;
+    const root = { bl: 0.12, cl: false, kids: [
+      make(16, 1, false),
+      { bl: 0.5, cl: false, kids: [ make(12, 1, false), { bl: 0.45, cl: false, kids: [ make(6, 1, false), cluster ] } ] }
+    ]};
+    let tip = 0, maxX = 0;
+    (function lay(n, px){
+      n.px = px; n.x = px + n.bl;
+      if (n.kids){ n.kids.forEach(c => lay(c, n.x)); n.y = (n.kids[0].y + n.kids[n.kids.length - 1].y) / 2; }
+      else { n.y = tip++; maxX = Math.max(maxX, n.x); }
+    })(root, 0);
+    const X = v => box.x + box.w * 0.03 + v / maxX * box.w * 0.78;
+    const Y = v => box.y + box.h * 0.04 + v / (tip - 1) * box.h * 0.92;
+    const segs = [];
+    let cmin = 1e9, cmax = -1e9, cxmax = -1e9;
+    (function walk(n){
+      segs.push({ x1: X(n.px), y1: Y(n.y), x2: X(n.x), y2: Y(n.y), cl: n.cl });
+      if (n.kids){
+        segs.push({ x1: X(n.x), y1: Y(n.kids[0].y), x2: X(n.x), y2: Y(n.kids[n.kids.length - 1].y), cl: n.cl });
+        n.kids.forEach(walk);
+      } else if (n.cl){ cmin = Math.min(cmin, Y(n.y)); cmax = Math.max(cmax, Y(n.y)); cxmax = Math.max(cxmax, X(n.x)); }
+    })(root);
+    cbox = { x1: X(cluster.px), x2: cxmax, y1: cmin, y2: cmax };
+    let tot = 0; const cum = [];
+    segs.forEach(s => { s.len = Math.hypot(s.x2 - s.x1, s.y2 - s.y1); tot += Math.max(1, s.len) * (s.cl ? 4 : 1); cum.push(tot); });
+    const sl = [];
+    for (let i = 0; i < N; i++){
+      const u = R() * tot; let lo = 0, hi = cum.length - 1;
+      while (lo < hi){ const m = (lo + hi) >> 1; if (cum[m] < u) lo = m + 1; else hi = m; }
+      const s = segs[lo], f = R(), vert = s.x1 === s.x2;
+      const jit = (R() - 0.5) * (s.cl ? 4.4 : 3.2);
+      sl.push([lerp(s.x1, s.x2, f) + (vert ? jit : 0), lerp(s.y1, s.y2, f) + (vert ? 0 : jit),
+               vert ? Math.PI / 2 : 0, Math.max(2, Math.min(s.len + 2, 4 + R() * 6)), s.cl ? 1 : 0]);
+    }
+    // reads keep their left-to-right order between the typing view and the tree, so the move reads as one sweep
+    sl.sort((a, b) => a[0] - b[0]);
+    const order = Array.from({ length: N }, (_, i) => i).sort((a, b) => P.yx[a] - P.yx[b]);
+    order.forEach((i, r) => { const q = sl[r]; P.tx[i] = q[0]; P.ty[i] = q[1]; P.ta[i] = q[2]; P.tl[i] = q[3]; P.tc[i] = q[4]; });
+    const minX = box.x, spanX = box.w;
+    for (let i = 0; i < N; i++) P.td[i] = clamp((P.yx[i] - minX) / spanX);
+  }
+
+  // Typing: the ring unrolls into a chromosome track; a slice becomes the plasmid; outer reads drop into the allele barcode
+  let typ;
+  function buildTyping(){
+    const md = Math.min(box.w, box.h);
+    const x0 = box.x + box.w * 0.03, x1 = box.x + box.w * (mobile ? 0.66 : 0.70);
+    const cy = box.y + box.h * (mobile ? 0.33 : 0.30);
+    const pr = md * (mobile ? 0.085 : 0.075), pcx = box.x + box.w * (mobile ? 0.85 : 0.86), pcy = cy;
+    const bx0 = box.x + box.w * 0.03, bx1 = box.x + box.w * 0.97;
+    const loci = [0.08, 0.19, 0.33, 0.46, 0.58, 0.71, 0.86], lw = 0.03, L = x1 - x0, PL = 0.88;
+    const uOf = i => { const v = P.th[i] / (Math.PI * 2); return v - Math.floor(v); };
+    const ringI = [], ampI = [];
+    for (let i = 0; i < N; i++){
+      if (P.am[i]){ P.ud[i] = clamp((P.gx[i] - box.x) / box.w); ampI.push(i); }
+      else { P.ud[i] = uOf(i); ringI.push(i); }
+    }
+    const byU = arr => arr.sort((a, b) => P.ud[a] - P.ud[b]);
+    const chr = byU(ringI.filter(i => P.ud[i] <= PL)), pl = byU(ringI.filter(i => P.ud[i] > PL));
+    // chromosome: rank along the ring -> position along the track, stacked as coverage
+    const pitch = 10, bins = Math.max(8, Math.floor(L / pitch)), cnt = new Int16Array(bins), step = mobile ? 1.1 : 1.4;
+    chr.forEach((i, r) => {
+      const b = Math.min(bins - 1, Math.floor(r / chr.length * bins)), layer = cnt[b]++;
+      const x = x0 + (b + 0.5) / bins * L, f = (x - x0) / L, hit = loci.some(q => Math.abs(f - q) < lw / 2);
+      P.yx[i] = x; P.yy[i] = cy + (layer % 2 ? -1 : 1) * Math.ceil(layer / 2) * step;
+      P.ya[i] = 0; P.yl[i] = L / bins * 0.85; P.yc[i] = hit ? 5 : 0; P.yal[i] = hit ? 1 : 0.72;
+    });
+    let maxc = 0; cnt.forEach(c => maxc = Math.max(maxc, c));
+    const half = Math.ceil(maxc / 2) * step;
+    // plasmid: the last slice of the ring closes into its own small circle
+    const pbins = Math.max(20, Math.floor(2 * Math.PI * pr / 9)), pc = new Int16Array(pbins), pstep = 1.2;
+    const a0 = Math.PI * 1.3, a1 = Math.PI * 1.7;
+    let pmax = 0;
+    pl.forEach((i, r) => {
+      const b = Math.min(pbins - 1, Math.floor(r / pl.length * pbins)), layer = pc[b]++;
+      pmax = Math.max(pmax, layer);
+      const th = (b + 0.5) / pbins * Math.PI * 2, rad = pr + layer * pstep, amr = th > a0 && th < a1;
+      P.yx[i] = pcx + Math.cos(th) * rad; P.yy[i] = pcy + Math.sin(th) * rad; P.ya[i] = th + Math.PI / 2;
+      P.yl[i] = Math.min(10, 2 * Math.PI * rad / pbins * 0.85); P.yc[i] = amr ? 7 : 0; P.yal[i] = amr ? 1 : 0.72;
+    });
+    // SARS-CoV-2: amplicon reads collapse into a consensus genome; mutated positions light up
+    const cby = box.y + box.h * 0.80, rows = mobile ? 6 : 8, rst = 2;
+    const muts = [0.05, 0.11, 0.19, 0.27, 0.36, 0.44, 0.53, 0.66, 0.725, 0.74, 0.76, 0.775, 0.79, 0.81, 0.83, 0.9, 0.95];
+    ampI.sort((a, b) => P.gx[a] - P.gx[b]);
+    const cols = Math.max(1, Math.ceil(ampI.length / rows)), cw = (bx1 - bx0) / cols;
+    ampI.forEach((i, r) => {
+      const b = Math.floor(r / rows), layer = r % rows, f = (b + 0.5) / cols;
+      const hit = muts.some(m => Math.abs(f - m) < 0.6 / cols), x = bx0 + (b + 0.5) * cw;
+      const masked = x > amp.g0 && x < amp.g1;   // no coverage: consensus is N here
+      P.yx[i] = x; P.yy[i] = cby + (layer - (rows - 1) / 2) * rst;
+      P.ya[i] = 0; P.yl[i] = Math.max(2, cw - 0.8);
+      P.yc[i] = masked ? 2 : hit ? 4 : 0; P.yal[i] = masked ? 0.3 : hit ? 1 : 0.75;
+    });
+    typ = { x0, x1, L, cy, half, pcx, pcy, pr, pout: pr + pmax * pstep, bx0, bx1, cby, bhalf: rows * rst / 2, loci };
+  }
+
+  function buildEpi(){
+    const R = mulberry(41);
+    const act = [1,1,2,3,5,7,10,12,11,8,5,3,2,1];
+    const cf  = [1,1,2,3,5,7,10,13,16,20,23,25,26,27];
+    const n = act.length;
+    const x0 = box.x + box.w * 0.04, x1 = box.x + box.w * 0.96;
+    const base = box.y + box.h * 0.9, maxH = box.h * 0.74;
+    const pitch = (x1 - x0) / n, bw = pitch * 0.74, unit = maxH / 27, segW = bw / 2;
+    let area = 0; cf.forEach(v => area += v * unit * bw);
+    const rp = Math.max(1.4, area / (N * segW));
+    let slots = [];
+    for (let i = 0; i < n; i++){
+      const bx = x0 + i * pitch + (pitch - bw) / 2, top = cf[i] * unit, ah = act[i] * unit;
+      for (let yy = rp / 2; yy < top; yy += rp){
+        const kind = yy < ah ? 0 : 1;
+        for (let j = 0; j < 2; j++) slots.push([bx + segW * (j + 0.5), base - yy, segW - 1.6, kind]);
+      }
+    }
+    shuffle(slots, R);
+    if (slots.length > N) slots.length = N;
+    while (slots.length < N) slots.push(slots[Math.floor(R() * slots.length)]);
+    for (let i = 0; i < N; i++){ P.ex[i] = slots[i][0]; P.ey[i] = slots[i][1]; P.el[i] = slots[i][2]; P.ek[i] = slots[i][3]; }
+    epi = { x0, x1, base, maxH, unit, ivx: x0 + 7 * pitch - (pitch - bw) / 4,
+            gx: x0 + 11.5 * pitch, gy: base - cf[11] * unit - 14, top: base - maxH - 8 };
+  }
+
+  function streamPos(i, A, t, o){
+    const span = A.w + 40;
+    const xx = (P.sx[i] * span + t * P.sp[i]) % span;
+    o.x = A.x - 20 + xx; o.y = A.y + P.sy[i] * A.h; o.a = 0; o.l = P.sl[i];
+    o.fade = clamp(Math.min(xx, span - xx) / 70);
+  }
+
+  function tgt(s, i, o, t, tt){
+    if (s === 0){
+      streamPos(i, full, t, o);
+      if (i < nameCount){
+        const e = ease(clamp((tt - P.d[i] * 0.9) / 1.1));
+        const g = P.ng[i], dx = Math.sin(t * 0.23 + g * 1.7) * 7, dy = Math.cos(t * 0.19 + g * 2.3) * 6;
+        o.x = lerp(o.x, P.nx[i] + dx, e); o.y = lerp(o.y, P.ny[i] + dy, e); o.l = lerp(o.l, P.nl[i], e);
+        o.al = lerp(0.12 * o.fade, 0.95 * P.na[i], e); o.c = e > 0.6 ? 4 + g : 0;
+      } else { o.al = 0.07 * o.fade; o.c = 0; }
+      return;
+    }
+    if (s === 1){ streamPos(i, box, t, o); o.al = 0.7 * o.fade; o.c = i < nameCount ? 4 + P.ng[i] : 0; return; }
+    if (s === 2){
+      if (P.am[i]){ o.x = P.gx[i]; o.y = P.gy[i]; o.a = 0; o.l = P.gl[i]; o.al = 0.6; o.c = 0; return; }
+      const th = P.th[i] + t * 0.035, r = P.rr[i];
+      o.x = ring.cx + Math.cos(th) * r; o.y = ring.cy + Math.sin(th) * r;
+      o.a = th + Math.PI / 2; o.l = P.rl[i]; o.al = 0.78; o.c = 0; return;
+    }
+    if (s === 3){ o.x = P.yx[i]; o.y = P.yy[i]; o.a = P.ya[i]; o.l = P.yl[i]; o.al = P.yal[i]; o.c = P.yc[i]; return; }
+    if (s === 4 || s === 5){
+      o.x = P.tx[i]; o.y = P.ty[i]; o.a = P.ta[i]; o.l = P.tl[i];
+      if (s === 4){ o.al = 0.8; o.c = 0; }
+      else if (P.tc[i]){ o.al = 1; o.c = 1; }
+      else { o.al = 0.3; o.c = 2; }
+      return;
+    }
+    o.x = P.ex[i]; o.y = P.ey[i]; o.a = 0; o.l = P.el[i];
+    if (P.ek[i] === 0){ o.al = 0.9; o.c = 3; } else { o.al = 0.42; o.c = 2; }
+  }
+
+  function progress(){
+    const r = story.getBoundingClientRect();
+    const total = story.offsetHeight - H;
+    return clamp(-r.top / total) * 6;
+  }
+
+  // pointer: reads near the cursor part around it while the name is showing
+  let mx = -1e5, my = -1e5;
+  addEventListener('pointermove', e => { mx = e.clientX; my = e.clientY; }, { passive: true });
+  document.addEventListener('pointerleave', () => { mx = my = -1e5; });
+
+  let snapNext = true, introStart = null, lastIdx = -1;
+  const o1 = {}, o2 = {};
+  const LW = [2.6, 1.6, 1.7, 1.9, 1.8, 1.8, 2.2];
+  const RAD = 90, RAD2 = RAD * RAD;
+
+  function frame(now){
+    if (introStart === null) introStart = now;
+    const t = reduce ? 0 : now / 1000;
+    const tt = reduce ? 99 : (now - introStart) / 1000 - 0.25;
+    apTick(now, tt);
+    const p = progress();
+    const k = Math.min(5, Math.floor(p)), f = p - k, u = clamp((f - 0.2) / 0.6);
+    const sm = (reduce || snapNext) ? 1 : 0.16;
+
+    for (let i = 0; i < N; i++){
+      tgt(k, i, o1, t, tt); tgt(k + 1, i, o2, t, tt);
+      const e = ease(k === 2 ? clamp(u * 1.8 - P.ud[i] * 0.8) : k === 3 ? clamp(u * 1.8 - P.td[i] * 0.8) : clamp(u * 1.5 - P.d[i] * 0.5));
+      let x = lerp(o1.x, o2.x, e), y = lerp(o1.y, o2.y, e);
+      const l = lerp(o1.l, o2.l, e), al = lerp(o1.al, o2.al, e), a = o1.a + angDiff(o1.a, o2.a) * e;
+      if (k === 0 && i < nameCount && !reduce){
+        const w = 1 - e, dx = x - mx, dy = y - my, d2 = dx * dx + dy * dy;
+        if (d2 < RAD2){ const d = Math.sqrt(d2) || 1, push = (1 - d / RAD) * 28 * w; x += dx / d * push; y += dy / d * push; }
+      }
+      if (Math.abs(x - cur.x[i]) > W * 0.5) cur.x[i] = x;
+      cur.x[i] += (x - cur.x[i]) * sm;
+      cur.y[i] += (y - cur.y[i]) * sm;
+      cur.l[i] += (l - cur.l[i]) * sm;
+      cur.al[i] += (al - cur.al[i]) * sm;
+      cur.a[i] += angDiff(cur.a[i], a) * sm;
+      cur.c[i] = e < 0.5 ? o1.c : o2.c;
+    }
+    snapNext = false;
+    draw(k, u, t, tt);
+    ui(p, tt);
+    requestAnimationFrame(frame);
+  }
+
+  function draw(k, u, t, tt){
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.globalAlpha = 1;
+    ctx.clearRect(0, 0, W, H);
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.lineWidth = lerp(LW[k], LW[k + 1], u) * (mobile ? 0.8 : 1);
+    const paths = [], snp = [new Path2D(), new Path2D(), new Path2D(), new Path2D()];
+    for (let i = 0; i < N; i++){
+      const al = cur.al[i]; if (al < 0.02) continue;
+      const c = cur.c[i], bin = Math.max(1, Math.round(al * 8)), idx = c * 9 + bin;
+      const path = paths[idx] || (paths[idx] = new Path2D());
+      const ca = Math.cos(cur.a[i]), sa = Math.sin(cur.a[i]), hl = cur.l[i] / 2, x = cur.x[i], y = cur.y[i];
+      path.moveTo(x - ca * hl, y - sa * hl); path.lineTo(x + ca * hl, y + sa * hl);
+      const sn = P.snp[i];
+      if (sn >= 0 && c === 0 && al > 0.45){
+        const s = (P.spos[i] - 0.5) * cur.l[i], px = x + ca * s, py = y + sa * s;
+        snp[sn].moveTo(px - ca * 1.3, py - sa * 1.3); snp[sn].lineTo(px + ca * 1.3, py + sa * 1.3);
+      }
+    }
+    for (let idx = 0; idx < paths.length; idx++){
+      if (!paths[idx]) continue;
+      ctx.globalAlpha = (idx % 9) / 8;
+      ctx.strokeStyle = COL[Math.floor(idx / 9)];
+      ctx.stroke(paths[idx]);
+    }
+    ctx.globalAlpha = 0.95; ctx.lineWidth += 0.4;
+    for (let j = 0; j < 4; j++){ ctx.strokeStyle = SNPC[j]; ctx.stroke(snp[j]); }
+
+    ctx.globalCompositeOperation = 'source-over';
+    const wS = s => s === k ? 1 - u : s === k + 1 ? u : 0;
+    ctx.font = '500 14px Archivo, Arial, sans-serif';
+
+    // organism labels
+    const w0 = wS(0) * (reduce ? 1 : clamp((tt - 1.7) / 0.8));
+    if (w0 > 0.01){
+      ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
+      labels.forEach(L => {
+        const g = L.g, dx = reduce ? 0 : Math.sin(t * 0.23 + g * 1.7) * 7, dy = reduce ? 0 : Math.cos(t * 0.19 + g * 2.3) * 6;
+        ctx.font = (CAST[g].it ? 'italic ' : '') + '500 ' + (mobile ? 11 : 13) + 'px Archivo, Arial, sans-serif';
+        ctx.globalAlpha = w0 * 0.9; ctx.fillStyle = ORG[g];
+        ctx.fillText(CAST[g].name, L.x + dx, L.y + dy);
+      });
+      ctx.textAlign = 'left'; ctx.font = '500 14px Archivo, Arial, sans-serif';
+    }
+    // genome: backbone and coordinate ticks
+    const w2 = wS(2);
+    if (w2 > 0.01){
+      ctx.globalAlpha = w2 * 0.55; ctx.strokeStyle = COL[3]; ctx.lineWidth = 1;
+      const rb = ring.R0 - 8, rot = t * 0.035;
+      ctx.beginPath(); ctx.arc(ring.cx, ring.cy, rb, 0, Math.PI * 2); ctx.stroke();
+      ctx.beginPath();
+      for (let j = 0; j < 48; j++){
+        const th = rot + j / 48 * Math.PI * 2 - Math.PI / 2, len = j % 4 === 0 ? 7 : 3;
+        ctx.moveTo(ring.cx + Math.cos(th) * rb, ring.cy + Math.sin(th) * rb);
+        ctx.lineTo(ring.cx + Math.cos(th) * (rb - len), ring.cy + Math.sin(th) * (rb - len));
+      }
+      ctx.stroke();
+      // reference line and route labels
+      ctx.globalAlpha = w2 * 0.6; ctx.beginPath(); ctx.moveTo(amp.ax0, amp.yref); ctx.lineTo(amp.ax1, amp.yref); ctx.stroke();
+      const wl = clamp((w2 - 0.5) / 0.5), fs = mobile ? 0.85 : 1, F = (st, px) => `${st} ${Math.round(px * fs)}px Archivo, Arial, sans-serif`;
+      ctx.globalAlpha = wl; ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+      ctx.font = F('650', 16); ctx.fillStyle = ORG[4]; ctx.fillText('De novo', box.x + box.w * 0.03, box.y + 16);
+      ctx.font = F('500', 13); ctx.fillStyle = '#9DB2BC'; ctx.fillText('e.g. CPO, assembled from scratch', box.x + box.w * 0.03, box.y + 16 + 19 * fs);
+      const ly = amp.yref - amp.h - 14 - 19 * fs;
+      ctx.font = F('650', 16); ctx.fillStyle = ORG[0]; ctx.fillText('Reference-based', amp.ax0, ly);
+      ctx.font = F('500', 13); ctx.fillStyle = '#9DB2BC'; ctx.fillText('e.g. SARS-CoV-2, tiled amplicons mapped to a reference', amp.ax0, ly + 19 * fs);
+      ctx.textAlign = 'center'; ctx.font = F('500', 12); ctx.fillStyle = '#7D96A2';
+      ctx.globalAlpha = wl * 0.9; ctx.strokeStyle = ORG[0]; ctx.lineWidth = 2; ctx.setLineDash([3, 3]);
+      ctx.beginPath(); ctx.moveTo(amp.g0, amp.yref); ctx.lineTo(amp.g1, amp.yref); ctx.stroke(); ctx.setLineDash([]);
+      ctx.globalAlpha = wl;
+      ctx.fillText('Amplicon dropout', (amp.g0 + amp.g1) / 2, amp.yref + amp.h + 16);
+      ctx.textAlign = 'left'; ctx.font = '500 14px Archivo, Arial, sans-serif';
+    }
+    // typing: calls read off the genome
+    const w3 = clamp((wS(3) - 0.6) / 0.4);
+    if (w3 > 0.01){
+      const fs = mobile ? 0.85 : 1, F = (st, px) => `${st} ${Math.round(px * fs)}px Archivo, Arial, sans-serif`;
+      ctx.globalAlpha = w3; ctx.textBaseline = 'alphabetic'; ctx.textAlign = 'left';
+      const ty = typ.cy - typ.half - 16;
+      ctx.font = F('500', 13); ctx.fillStyle = '#7D96A2'; ctx.fillText('Species', typ.x0, ty - 20 * fs);
+      ctx.font = F('italic 600', 18); ctx.fillStyle = COL[3]; ctx.fillText('Klebsiella pneumoniae', typ.x0, ty);
+      // MLST bracket under the seven housekeeping loci
+      const by = typ.cy + typ.half + 12, lx = typ.loci.map(q => typ.x0 + q * typ.L);
+      ctx.strokeStyle = ORG[1]; ctx.lineWidth = 1; ctx.beginPath();
+      ctx.moveTo(lx[0], by); ctx.lineTo(lx[lx.length - 1], by);
+      lx.forEach(x => { ctx.moveTo(x, by); ctx.lineTo(x, by - 6); });
+      ctx.stroke();
+      ctx.font = F('500', 13); ctx.fillStyle = '#7D96A2'; ctx.fillText('MLST', typ.x0, by + 24 * fs);
+      const mw = ctx.measureText('MLST  ').width;
+      ctx.font = F('700', 16); ctx.fillStyle = ORG[1]; ctx.fillText('ST258', typ.x0 + mw, by + 24 * fs);
+      // plasmid and its carbapenemase gene
+      ctx.textAlign = 'center'; ctx.font = F('500', 13); ctx.fillStyle = '#7D96A2';
+      ctx.fillText('Plasmid', typ.pcx, typ.pcy - typ.pout - 12);
+      const gy = typ.pcy + typ.pout + 24 * fs;
+      ctx.font = F('italic 600', 16); const w1 = ctx.measureText('bla').width;
+      ctx.font = F('600', 12); const w2 = ctx.measureText('KPC-2').width;
+      const gx = typ.pcx - (w1 + w2) / 2;
+      ctx.textAlign = 'left'; ctx.fillStyle = ORG[3];
+      ctx.font = F('italic 600', 16); ctx.fillText('bla', gx, gy);
+      ctx.font = F('600', 12); ctx.fillText('KPC-2', gx + w1, gy + 3);
+      ctx.textAlign = 'center'; ctx.font = F('500', 13); ctx.fillStyle = '#7D96A2';
+      ctx.fillText('Carbapenemase', typ.pcx, gy + 20 * fs);
+      // SARS-CoV-2 consensus, spike region and lineage call
+      ctx.textAlign = 'left'; ctx.fillText('SARS-CoV-2 consensus genome', typ.bx0, typ.cby - typ.bhalf - 12);
+      const span = typ.bx1 - typ.bx0, sx0 = typ.bx0 + 0.715 * span, sx1 = typ.bx0 + 0.84 * span, sy = typ.cby + typ.bhalf + 8;
+      ctx.strokeStyle = ORG[0]; ctx.lineWidth = 1; ctx.beginPath();
+      ctx.moveTo(sx0, sy - 4); ctx.lineTo(sx0, sy); ctx.lineTo(sx1, sy); ctx.lineTo(sx1, sy - 4); ctx.stroke();
+      ctx.textAlign = 'center'; ctx.fillText('Spike', (sx0 + sx1) / 2, sy + 18 * fs);
+      ctx.fillText('No coverage', (amp.g0 + amp.g1) / 2, typ.cby - typ.bhalf - 12);
+      ctx.textAlign = 'left'; ctx.fillText('Pango lineage', typ.bx0, sy + 18 * fs);
+      const lw2 = ctx.measureText('Pango lineage  ').width;
+      ctx.font = F('700', 16); ctx.fillStyle = ORG[0]; ctx.fillText('JN.1', typ.bx0 + lw2, sy + 18 * fs);
+      ctx.globalAlpha = 1; ctx.font = '500 14px Archivo, Arial, sans-serif';
+    }
+    // signal: halo around the cluster
+    const w4 = clamp((wS(5) - 0.5) / 0.5);
+    if (w4 > 0.01){
+      ctx.globalAlpha = w4 * 0.75; ctx.strokeStyle = COL[1]; ctx.lineWidth = 1;
+      const x = cbox.x1 - 10, y = cbox.y1 - 12, w = cbox.x2 - cbox.x1 + 22, h = cbox.y2 - cbox.y1 + 24;
+      ctx.beginPath(); if (ctx.roundRect) ctx.roundRect(x, y, w, h, 8); else ctx.rect(x, y, w, h); ctx.stroke();
+      ctx.fillStyle = COL[1]; ctx.globalAlpha = w4;
+      ctx.textBaseline = 'middle';
+      const lx = x + w + 14, fits = lx + 100 < W;
+      ctx.textAlign = fits ? 'left' : 'right';
+      ctx.fillText('Likely linked', fits ? lx : x - 14, y + h / 2);
+      ctx.textAlign = 'left';
+    }
+    // action: axis, intervention, counterfactual
+    const w5 = clamp((wS(6) - 0.5) / 0.5);
+    if (w5 > 0.01){
+      ctx.globalAlpha = w5 * 0.5; ctx.strokeStyle = COL[3]; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(epi.x0, epi.base + 4); ctx.lineTo(epi.x1, epi.base + 4); ctx.stroke();
+      ctx.globalAlpha = w5; ctx.strokeStyle = COL[1]; ctx.setLineDash([4, 4]);
+      ctx.beginPath(); ctx.moveTo(epi.ivx, epi.base + 4); ctx.lineTo(epi.ivx, epi.top + 18); ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = COL[1]; ctx.textBaseline = 'alphabetic'; ctx.textAlign = 'right';
+      ctx.fillText('Public health action', epi.ivx - 8, epi.top + 22);
+      ctx.fillStyle = '#9DB2BC'; ctx.globalAlpha = w5 * 0.9;
+      ctx.fillText('Expected without it', epi.x1, epi.top - 2);
+      ctx.textAlign = 'left';
+      ctx.fillText('Weeks', epi.x0, epi.base + 24);
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  function ui(p, tt){
+    const idx = Math.round(p);
+    const introDone = tt > 1.5;
+    hero.classList.toggle('on', introDone && p < 0.45);
+    cue.classList.toggle('off', !introDone || p > 0.08);
+    if (idx !== lastIdx){
+      caps.forEach((c, j) => c.classList.toggle('on', idx === j + 1));
+      steps.forEach((s, j) => s.classList.toggle('on', j < idx));
+      stepsEl.classList.toggle('on', idx >= 1);
+      sim.classList.toggle('on', idx >= 3);
+      lastIdx = idx;
+    }
+    nav.classList.toggle('scrolled', p > 0.5);
+    nav.classList.toggle('solid', scrollY > story.offsetHeight - H - 10);
+  }
+
+
+  // ---- Autoplay tour: drives the same scroll position the reader would, so scrolling can take over at any moment ----
+  const AUTOPLAY_ON_LOAD = true;                  // set false to wait for the Play button
+  const HOLD = [3.5, 3.0, 4.2, 4.8, 3.2, 3.8, 4.5]; // seconds resting on each stage
+  const MOVE = 3.2;                               // seconds per transition
+  const playBtn = document.querySelector('.play'), playLbl = playBtn.querySelector('span');
+  const AP = { on: false, pending: AUTOPLAY_ON_LOAD && !reduce, k: 0, phase: 'hold', t0: 0 };
+  const easeSine = x => -(Math.cos(Math.PI * x) - 1) / 2;
+  function setP(v){
+    const top = story.offsetTop + v / 6 * (story.offsetHeight - H);
+    window.scrollTo({ top, left: 0, behavior: 'instant' });
+  }
+  function setBtn(state){
+    playBtn.dataset.state = state;
+    playLbl.textContent = state === 'playing' ? 'Pause' : state === 'done' ? 'Replay' : 'Play';
+    playBtn.setAttribute('aria-label', state === 'playing' ? 'Pause the animated tour' : state === 'done' ? 'Replay the animated tour' : 'Play the animated tour');
+    cue.querySelector('span').textContent = state === 'playing'
+      ? 'Playing. Scroll at any time to take over.'
+      : 'Scroll to follow one pathogen from specimen to decision';
+  }
+  function apStart(now){
+    const p = progress();
+    if (p >= 5.98 || scrollY > story.offsetTop + story.offsetHeight - H + 4){ setP(0); AP.k = 0; }
+    else AP.k = Math.round(p);
+    AP.on = true; AP.pending = false; AP.phase = 'hold'; AP.t0 = now; setBtn('playing');
+  }
+  function apStop(state){ AP.on = false; AP.pending = false; setBtn(state || 'paused'); }
+  function apTick(now, tt){
+    if (AP.pending && tt > 1.9){ apStart(now); return; }
+    if (!AP.on) return;
+    const el = (now - AP.t0) / 1000;
+    if (AP.phase === 'hold'){
+      setP(AP.k);
+      if (el > HOLD[AP.k]){
+        if (AP.k >= 6){ apStop('done'); return; }
+        AP.phase = 'move'; AP.t0 = now;
+      }
+    } else {
+      const f = clamp(el / MOVE);
+      setP(AP.k + easeSine(f));
+      if (f >= 1){ AP.k++; AP.phase = 'hold'; AP.t0 = now; }
+    }
+  }
+  playBtn.addEventListener('click', () => { if (AP.on) apStop('paused'); else apStart(performance.now()); });
+  const takeOver = e => { if (e.target && e.target.closest && e.target.closest('.play')) return; if (AP.on || AP.pending) apStop('paused'); };
+  addEventListener('wheel', takeOver, { passive: true });
+  addEventListener('touchstart', takeOver, { passive: true });
+  addEventListener('pointerdown', takeOver);
+  addEventListener('keydown', e => { if (['ArrowDown','ArrowUp','PageDown','PageUp',' ','Home','End'].includes(e.key)) takeOver(e); });
+  setBtn(AP.pending ? 'playing' : 'paused');
+
+  let rt;
+  addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(layout, 150); });
+  layout();
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
