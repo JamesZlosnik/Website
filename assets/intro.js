@@ -164,7 +164,7 @@ function microbeSlots(R){
     [[0,0],[1,0],[-1,0],[.5,.87],[-.5,.87],[.5,-.87],[-.5,-.87],[1.5,.87],[0,1.74],[1,-1.74]].forEach(([u, v]) => { c.beginPath(); c.arc(cx + u*d, cy + v*d, S * .032, 0, Math.PI * 2); c.fill(); }); }
   { const [cx, cy] = P_(.30, .84), len = .3 * S, rot = .1; rod(6, .30, .84, .3, .06, rot);
     c.save(); c.translate(cx, cy); c.rotate(rot); c.fillStyle = col(6); c.beginPath(); c.ellipse(len/2 - S*.035, 0, S*.045, S*.042, 0, 0, Math.PI*2); c.fill(); c.restore(); }
-  for (let k = 0; k < 6; k++) rod(7, .64 + k * .058, .83 + Math.sin(k * 1.2) * .035, .12, .026, .12 + .35 * Math.cos(k * 1.2));
+  [[.63, .82, .35], [.725, .87, -.25], [.81, .8, .55], [.9, .86, -.1], [.7, .76, -.6], [.86, .92, .3]].forEach(([x, y, a]) => rod(7, x, y, .072, .024, a));
 
   const img = c.getImageData(0, 0, off.width, off.height).data, ow = off.width, oh = off.height;
   const alphaAt = (x, y) => (x < 0 || y < 0 || x >= ow || y >= oh) ? 0 : img[(y * ow + x) * 4 + 3];
@@ -902,7 +902,7 @@ function updateEggs(T, dt, ka, u){
   // gravity well
   if (EG.hold){ const g = clamp((T - EG.hold.t0 - .35) / 1.2); EG.hold.g = g; if (g > .25 && !EG.hold.told){ EG.hold.told = true; found(11, 'Gravity well'); } }
   // idle in the opening: the bike and cat wander through on their own
-  if (opening && !AP.on){ EG.idleOpen += dt; if (EG.idleOpen > 9 && !EG.bike){ EG.bike = { age: 0, dur: 10 }; EG.idleOpen = -14; } if (EG.idleOpen > 4 && EG.idleOpen < 5 && !EG.cat && EG.found.size > 2) startCat(); }
+  if (opening && !AP.on){ EG.idleOpen += dt; if (EG.idleOpen > 9 && !EG.bike && !EG.bikeDone){ EG.bike = { age: 0, dur: 10 }; EG.bikeDone = true; } if (EG.idleOpen > 4 && EG.idleOpen < 5 && !EG.cat && EG.found.size > 2) startCat(); }
   else EG.idleOpen = 0;
 }
 function startCat(){ if (EG.cat) return; EG.cat = { age: 0, x: -80, y: H * (mobile ? .66 : .84), dir: 1, dist: 0, state: 'walk', sitT: 0, w: 0 }; }
