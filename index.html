@@ -7,7 +7,8 @@
 <meta name="description" content="Dr. James Zlosnik builds the bioinformatics that turns pathogen genomes into public health action.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,300..900&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:ital,wdth,wght@0,62..125,300..900;1,62..125,300..900&display=swap" rel="stylesheet">
+<script>document.documentElement.classList.add('js')</script>
 <link rel="stylesheet" href="assets/theme.css">
 <link rel="stylesheet" href="assets/intro.css">
 <style>
@@ -87,30 +88,34 @@ footer p{max-width:70ch}
     <canvas id="sky" aria-hidden="true"></canvas>
     <canvas id="gl" aria-hidden="true"></canvas>
     <canvas id="ov" aria-hidden="true"></canvas>
-    <div class="hero" id="hero">
-      <p class="headline">From pathogen to public health action.</p>
-      <p class="name">Dr. James Zlosnik</p>
-      <p class="role">Public health pathogen bioinformatics · BC Centre for Disease Control Public Health Laboratory. Clinical Assistant Professor, University of British Columbia.</p>
+    <div class="cap open on"><p class="ttl">From pathogen to public health action.</p><p class="name">Dr. James Zlosnik</p><p class="role">Senior Scientist, Bioinformatics, BC Centre for Disease Control Public Health Laboratory · Clinical Assistant Professor, University of British Columbia</p></div>
+    <div class="cap"><p class="n">Eight pathogens</p><h2>Reads</h2><p class="d">Every pathogen becomes the same thing: short fragments of sequence. Colour shows where each read came from.</p></div>
+    <div class="cap"><p class="n">Analysis</p><h2>Quality control</h2><p class="d">Reads are sorted by sample, then checked. Adapters are trimmed, and low-quality and human reads are removed.</p></div>
+    <div class="cap"><p class="n">Analysis</p><h2>Workflows</h2><p class="d">One platform, three routes to a genome. Each pathogen takes the one that suits it.</p></div>
+    <div class="cap"><p class="n">Analysis</p><h2>Compute</h2><p class="d">Every sample is one job among many. Version-controlled workflows run in parallel on a computing cluster.</p></div>
+    <div class="cap"><p class="n">Analysis</p><h2>Validation</h2><p class="d">Before a workflow reports a result, it is run again and again on well-characterised samples. The answer has to match.</p></div>
+    <div class="cap"><p class="n">Results</p><h2>Genomes</h2><p class="d">Rings, strands and segments. The reads rebuild a different kind of genome for each pathogen.</p></div>
+    <div class="cap"><p class="n">One question each</p><h2>Typing</h2><p class="d">Each genome is asked its own question. The yellow reads are the part that answers it.</p></div>
+    <div class="cap"><p class="n">Typing · <em>M. tuberculosis</em></p><h2>Which drugs might fail?</h2><p class="d">Resistance mutations are read against the WHO catalogue. One seen in only some reads can point to a mixed population.</p><ul class="res"><li class="y">Rifampicin R</li><li class="y">Isoniazid R</li><li class="q">Fluoroquinolone ?</li></ul></div>
+    <div class="cap"><p class="n">Typing · carbapenemase producer</p><h2>Which gene, and can it spread?</h2><p class="d">This carbapenemase gene sits on a plasmid, which can pass between bacteria. Long reads close both circles and show where it is.</p><ul class="res"><li><em>K. pneumoniae</em> ST258</li><li class="y"><em>bla</em>KPC-2</li><li class="y">On a plasmid</li></ul></div>
+    <div class="cap"><p class="n">Typing · influenza A</p><h2>Which strain is it?</h2><p class="d">Two segments name the subtype, and HA sets the clade. Single mutations can flag adaptation to mammals.</p><ul class="res"><li class="y">A(H5N1)</li><li class="y">Clade 2.3.4.4b</li><li class="y">PB2 E627K</li></ul></div>
+    <div class="cap"><p class="n">One tree each</p><h2>Relatedness</h2><p class="d">The same reads now draw eight family trees. Each dot is one sample, and close neighbours share a recent ancestor.</p></div>
+    <div class="cap"><p class="n">One cluster stands out</p><h2>Signal</h2><p class="d">These cases are genomically linked. Differences this small are consistent with recent transmission, and tell the team where to look.</p><ul class="res"><li class="y" id="sigIn"></li><li id="sigOut"></li></ul></div>
+    <div class="cap"><p class="n">Public health action</p><h2>Knowledge translation</h2><p class="d">Genomics only helps if it is understood. The result becomes a clear message for the people who use it.</p></div>
+    <div class="cap"><p class="n">From pathogen to public health action</p><h2>Action</h2><p class="d">The point of it all is a decision: validated, timely evidence that public health teams can act on.</p><a class="code" href="https://github.com/JamesZlosnik">See the code on GitHub →</a></div>
+    <div id="labs"></div>
+    <div class="still">
+      <p class="still-lbl">From reads to action</p>
+      <ol>
+        <li>Reads</li><li>Quality control</li><li>Workflows</li><li>Compute</li><li>Validation</li><li>Genomes</li><li>Typing</li><li>Relatedness</li><li class="sig">Signal</li><li>Knowledge translation</li><li class="end">Action</li>
+      </ol>
     </div>
-    <p class="hint" id="hint">Move through the reads. Click to send a ripple. There is more to find.</p>
+    <p class="hint" id="hint" data-open="Click a pathogen. Click anywhere to send a ripple. There is more to find."></p>
     <p class="toast" id="toast" role="status" aria-live="polite"></p>
-    <div class="caps" aria-live="polite">
-      <div class="cap"><span class="n">One sample</span><h2>Reads</h2><p>A sample's DNA becomes millions of short fragments. Raw, noisy, and full of information.</p></div>
-      <div class="cap"><span class="n">Foundations</span><h2>Compute</h2><p>Every sample is one job among hundreds. Containerised, version-controlled workflows run in parallel on a high-performance computing cluster, scaling with demand.</p></div>
-      <div class="cap"><span class="n">Foundations</span><h2>Validation</h2><p class="sub">Accuracy · repeatability · reproducibility</p><p>Before a workflow reports a single result, it is validated against well-characterised reference samples and run again and again. Accuracy, repeatability and reproducibility must meet set criteria.</p></div>
-      <div class="cap"><span class="n">Foundations</span><h2>Many pathogens</h2><p class="sub">One platform, different routes to a genome</p><p>Each pathogen takes its own route to a genome: de novo assembly for a carbapenemase-producing <em>Klebsiella</em>, tiled amplicons for SARS-CoV-2, segment-by-segment mapping for influenza.</p></div>
-      <div class="cap"><span class="n">One sample</span><h2>Quality control</h2><p>Back to our sample, a <em>Mycobacterium tuberculosis</em> isolate. First, the data are checked: adapters trimmed, low-quality reads removed and human reads filtered out, so only clean pathogen data go forward.</p></div>
-      <div class="cap"><span class="n">One sample</span><h2>Genome</h2><p>Clean reads are mapped to the H37Rv reference genome. Where many reads agree, true variants line up in columns, distinct from scattered sequencing errors.</p></div>
-      <div class="cap"><span class="n">One sample · Result</span><h2>Typing</h2><p>Lineage and drug-resistance mutations, read from this sample’s genome and interpreted against the WHO mutation catalogue.</p></div>
-      <div class="cap"><span class="n">Across many samples</span><h2>Relatedness</h2><p>The sample now joins other TB genomes. Placed among its relatives, its position is clear. Every mark on a branch is a mutation.</p></div>
-      <div class="cap sig"><span class="n">Across many samples</span><h2>Signal</h2><p class="sub">Possible recent transmission</p><p>Genomes only a few mutations apart stand out as possible recent transmission, surfaced while there is still time to act.</p></div>
-      <div class="cap"><span class="n">Public health action</span><h2>Knowledge translation</h2><p>Genomics only helps if it is understood. Results become clear, calibrated messages for public health and clinical teams.</p></div>
-      <div class="cap"><span class="n">Public health action</span><h2>Action</h2><p>The point of the pipeline is a decision. Validated, timely evidence that public health teams can act on.</p><a class="code" href="https://github.com/JamesZlosnik">See the code on GitHub →</a></div>
-    </div>
-    <p class="sim">Schematic. Reference coordinates are real; read data are simulated.</p>
+    <p class="fact" id="fact" role="status" aria-live="polite"></p>
     <div class="ctrl">
       <div class="dots" id="dots"></div>
-      <span class="lbl" id="lbl"></span>
+      <span class="sim">Schematic. Read data are simulated.</span>
       <button class="skipintro" id="skipintro" type="button">Skip intro</button>
       <button class="play" id="play" type="button" data-state="playing"><b aria-hidden="true"></b><span>Pause</span></button>
     </div>
@@ -122,7 +127,7 @@ footer p{max-width:70ch}
     <h2>About</h2>
     <div class="prose">
       <p class="big">I work where microbiology, software and public health meet: making pathogen genomics fast, reproducible and dependable enough to inform real decisions.</p>
-      <p>I am a Clinical Assistant Professor in the Department of Pathology and Laboratory Medicine at the University of British Columbia, and Senior Scientist for pathogen bioinformatics at the BC Centre for Disease Control Public Health Laboratory.</p>
+      <p>At the BCCDC Public Health Laboratory I lead bioinformatics across the pathogen genomics portfolio. I have led the development and accreditation of new genomic tests, including the laboratory's first accredited workflows for tuberculosis drug-resistance prediction and hepatitis C genotyping, and I am closely involved in the genomic response to H5N1 avian influenza.</p>
       <p>My interests run from the bench to the pipeline: building validated Nextflow workflows, designing quality systems for bioinformatics in an accredited laboratory, and training the people who will run them. </p>
       <a class="more" href="about/">More about me</a>
     </div>
@@ -148,6 +153,7 @@ footer p{max-width:70ch}
         <li>Validating bioinformatics for accredited labs</li>
         <li>Antimicrobial resistance</li>
         <li>Training and capacity building</li>
+        <li>AI in public health laboratories</li>
       </ul>
     </div>
   </section>
@@ -170,12 +176,12 @@ footer p{max-width:70ch}
   </section>
 
   <footer>
-    <p>Personal website of Dr. James Zlosnik. The views expressed on this website are my own and do not reflect the views of my employer. The opening animation is a schematic: reference coordinates are real, read data are simulated.</p>
+    <p>Personal website of Dr. James Zlosnik. The views expressed on this website are my own and do not reflect the views of my employer. The opening animation is a schematic, and its read data are simulated.</p>
     <p>© <span id="yr">2026</span></p>
   </footer>
 </main>
 
 <script>document.getElementById('yr').textContent = new Date().getFullYear();</script>
-<script src="assets/intro.js" defer></script>
+<script src="assets/intro.js" defer onerror="document.documentElement.classList.remove('js')"></script>
 </body>
 </html>

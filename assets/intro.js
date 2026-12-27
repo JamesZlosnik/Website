@@ -1,1447 +1,712 @@
-/* Opening animation for jameszlosnik.github.io/Website. WebGL 2, scroll-driven, with an autoplay tour. */
+/* Opening animation for jameszlosnik.github.io/Website. WebGL 2, no libraries.
+   Eight pathogens are drawn from sequencing reads; the same reads then become every scene that follows.
+   The page's scroll position picks the scene, and a tour plays by itself until the visitor takes over.
+   Quick changes: PACE (speed of the tour), COL (pathogen colours), ORG and the caption text in index.html,
+   scene(...) and beat(...) in layout() (what each scene shows, and for how long).
+   Genome positions for M. tuberculosis, SARS-CoV-2 and influenza PB2 are real; all read data are simulated. */
 (() => {
 'use strict';
-const story = document.getElementById('story'), nav = document.querySelector('nav.top');
-let srCache = null, srT = -1; const SR = () => { const n = performance.now(); if (n - srT > 50){ srCache = stage.getBoundingClientRect(); srT = n; } return srCache; };
-const sky = document.getElementById('sky'), sc2 = sky.getContext('2d');
-const stage = document.getElementById('stage'), cv = document.getElementById('gl'), ov = document.getElementById('ov'), oc = ov.getContext('2d');
-const hero = document.getElementById('hero'), hint = document.getElementById('hint'), hintText = hint.textContent, caps = [...document.querySelectorAll('.cap')];
-const simEl = document.querySelector('.sim'), dotsEl = document.getElementById('dots'), lbl = document.getElementById('lbl'), playBtn = document.getElementById('play');
+const $ = id => document.getElementById(id);
+const story = $('story'), stage = $('stage'), cv = $('gl'), ln = $('ov'), lc = ln.getContext('2d'), sky = $('sky'), sc = sky.getContext('2d'), labs = $('labs'), playBtn = $('play'), hint = $('hint'), nav = document.querySelector('nav.top');
+const caps = [...story.querySelectorAll('.cap')];
 const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
-// scene ids: 0 opening, 1 reads, 2 QC, 3 genome, 4 typing, 5 relatedness, 6 signal, 7 compute, 8 validation, 9 translation, 10 action, 11 many pathogens
-const ORDER = [0, 1, 7, 8, 11, 2, 3, 4, 5, 6, 9, 10];
-const NAMES = ['Opening', 'Reads', 'Quality control', 'Genome', 'Typing', 'Relatedness', 'Signal', 'Compute', 'Validation', 'Knowledge translation', 'Action', 'Many pathogens'];
-const HOLDS = [6.2, 3.6, 6.4, 4.2, 5.2, 3.6, 4.4, 5.2, 5.8, 4.6, 5.4, 6.4];
-const SCENES = ORDER.map(id => NAMES[id]), HOLD = ORDER.map(id => HOLDS[id]), POS = []; ORDER.forEach((id, p) => POS[id] = p);
-const TRANS = 1.5;
+const TAU = Math.PI * 2, clamp = (v, a = 0, b = 1) => v < a ? a : v > b ? b : v, lerp = (a, b, t) => a + (b - a) * t;
+const ease = t => t < .5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+const hex = h => [1, 3, 5].map(k => parseInt(h.slice(k, k + 2), 16) / 255);
+function rng(a){ return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
 
-// ---------- palette ----------
-const hex = h => [parseInt(h.slice(1,3),16)/255, parseInt(h.slice(3,5),16)/255, parseInt(h.slice(5,7),16)/255];
-const ORG = ['#FF7A6B','#3FD0C9','#B49BFF','#FF9F43','#7EDC8A','#FF6FB5','#5AA9FF','#E9C98F'].map(hex);
-const SNPC = ['#3DBE7A','#4A90E2','#E07B39','#E5484D'].map(hex);   // A C G T, IGV-style
-const C_SOFT = hex('#B9CAD2'), C_PURP = hex('#A07BFF'), C_PINK = hex('#FF7AB6');
-const C_SIG = hex('#FFD166'), C_RES = hex('#FF7A6B');
-const C_READ = hex('#8FA9B5'), C_BONE = hex('#E8EEF0'), C_DIM = hex('#34477A'), C_HOST = hex('#FF6FB5'), C_ADAPT = hex('#FF9F43'), C_LOWQ = hex('#7D96A2');
-const ORGCSS = ['#FF7A6B','#3FD0C9','#B49BFF','#FF9F43','#7EDC8A','#FF6FB5','#5AA9FF','#E9C98F'];
+// ---------- the eight pathogens (8 = the CPO's plasmid, 9 = grey background reads) ----------
+const SARS = 0, MEAS = 1, MPOX = 2, FLU = 3, CPO = 4, MRSA = 5, CDIF = 6, TB = 7, PLAS = 8, SEA = 9;
+const COL = ['#FF7A6B', '#B49BFF', '#FF9F43', '#3FD0C9', '#7EDC8A', '#FF6FB5', '#5AA9FF', '#E9C98F', '#7EDC8A', '#8FA9B5'];
+const ORG = [
+  { n: 'SARS-CoV-2',  g: 'RNA strand · 30 kb', q: 'Which lineage?', a: 'Omicron' },
+  { n: 'Measles',     g: 'RNA strand · 16 kb', q: 'Which genotype?', a: 'D8' },
+  { n: 'Mpox',        g: 'DNA, closed ends · 197 kb', q: 'Which clade?', a: 'Clade IIb' },
+  { n: 'Influenza A', g: 'Eight RNA segments · 13.6 kb', q: 'Which subtype and clade?', a: 'H5N1 · 2.3.4.4b' },
+  { n: 'CPO',         g: 'Circular DNA and plasmid · 5.3 Mb', q: 'Which carbapenemase?', a: '<em>bla</em>KPC-2' },
+  { n: 'MRSA',        g: 'Circular DNA · 2.9 Mb', q: 'Which strain?', a: 'ST8 · <em>mecA</em>' },
+  { n: '<em>C. difficile</em>', g: 'Circular DNA · 4.3 Mb', q: 'Which strain, which toxins?', a: 'ST1 · A and B' },
+  { n: '<em>M. tuberculosis</em>', g: 'Circular DNA · 4.4 Mb', q: 'Which lineage and resistance?', a: 'Lineage 4 · MDR' }
+];
 
-// ---------- helpers ----------
-const clamp = (v, a = 0, b = 1) => v < a ? a : v > b ? b : v;
-const lerp = (a, b, t) => a + (b - a) * t;
-const TAU = Math.PI * 2;
-const wrapA = a => { a = (a + Math.PI) % TAU; if (a < 0) a += TAU; return a - Math.PI; };
-const ease = t => t < .5 ? 4*t*t*t : 1 - Math.pow(-2*t + 2, 3) / 2;
-function mulberry(a){ return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
-function shuffle(a, R){ for (let i = a.length - 1; i > 0; i--){ const j = Math.floor(R() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
+const gl = cv.getContext('webgl2', { antialias: false, alpha: true, premultipliedAlpha: true });
+if (!gl){ story.classList.add('nogl'); return; }             // no WebGL 2: the headline and a plain list of the steps stay up
+cv.addEventListener('webglcontextlost', e => { e.preventDefault(); story.classList.add('nogl'); story.style.height = ''; dead = true; });
+let dead = false;
+// one stretch of scrolling per scene. Set straight away so links such as #about land in the right place
+const PHONE = 820, scenesFor = w => w < PHONE ? 20 : 16;
+function setHeight(){ story.style.height = `calc(${(scenesFor(stage.clientWidth) - 1) * (stage.clientWidth < PHONE ? 42 : 50)}vh + 100svh)`; }
+setHeight();
 
-const keep = i => { const q = D.qc[i]; return q === 0 || q === 1 || q === 4; };
+// ---------- genome shapes: every read gets a place in its genome, in local units ----------
+const STRIDE = 16, rows = [], ANCH = {};
+const R = rng(23);
+// feat: this read helps answer the typing question. kind: 0 read, 1 backbone, 2 long read, 3 background
+function add(org, x, y, z, dx, dy, dz, len, o = {}){
+  rows.push(x, y, z, len, dx, dy, dz, org, R(), R(), R(), R(), o.feat || 0, o.sp === undefined ? -1 : o.sp, o.b || 0, o.kind || 0);
+}
+// reads piled on a ring. angles run clockwise from the top. vars: {f, b, af, feat}; spans: [from, to] as fractions
+function ring(org, n, rad, thick, len, vars, spans, seed){
+  const bins = Math.max(24, Math.round(TAU * rad / len)), cnt = new Int16Array(bins), step = thick / (n / bins * 1.32);
+  vars.forEach(v => v.out = rad);
+  for (let k = 0; k < n; k++){
+    let b, f; do { b = Math.floor(R() * bins); f = b / bins; } while (R() > .74 + .13 * Math.cos(f * TAU) + .13 * Math.sin(f * TAU * 3 + seed));
+    const th = (b + .5 + (R() - .5) * .8) / bins * TAU, r = rad + .025 + cnt[b]++ * step, L = len * (.65 + R() * .6), half = L / 2 / r, o = {};
+    for (const v of vars){
+      let d = v.f * TAU - th; d -= Math.round(d / TAU) * TAU;
+      if (Math.abs(d) < half){ const has = R() < (v.af || 1); if (has){ o.sp = .5 + d / (2 * half); o.b = v.b; if (v.feat) o.feat = 1; } v.out = Math.max(v.out, r); break; }
+    }
+    for (const s of spans){ let d = (s[0] + s[1]) / 2 * TAU - th; d -= Math.round(d / TAU) * TAU; if (Math.abs(d) < (s[1] - s[0]) / 2 * TAU + half * .6) o.feat = 1; }
+    if (o.sp === undefined && R() < .025){ o.sp = .1 + R() * .8; o.b = Math.floor(R() * 4); }
+    add(org, Math.sin(th) * r, Math.cos(th) * r, (R() - .5) * thick * .5, Math.cos(th), -Math.sin(th), 0, L, o);
+  }
+  const m = Math.round(TAU * rad / .045);
+  for (let k = 0; k < m; k++){ const th = (k + .5) / m * TAU; add(org, Math.sin(th) * rad, Math.cos(th) * rad, 0, Math.cos(th), -Math.sin(th), 0, .042, { kind: 1 }); }
+}
+function longReads(org, list, seg){
+  list.forEach(([rad, a0, sp]) => { const m = Math.ceil(sp * rad / seg); for (let k = 0; k < m; k++){ const th = a0 + (k + .5) / m * sp; add(org, Math.sin(th) * rad, Math.cos(th) * rad, 0, Math.cos(th), -Math.sin(th), 0, sp * rad / m * .97, { kind: 2 }); } });
+}
+// reads piled on a straight stretch
+function line(org, n, x0, x1, y, dir, thick, len, vars, spans, zc = 0){
+  const W_ = x1 - x0, bins = Math.max(4, Math.round(W_ / len)), cnt = new Int16Array(bins), step = thick / (n / bins * 1.25);
+  for (let k = 0; k < n; k++){
+    let b; do b = Math.floor(R() * bins); while (R() > .76 + .24 * Math.sin(b * .55 + y * 9 + org));
+    const L = len * (.6 + R() * .6), x = clamp(x0 + (b + .5 + (R() - .5) * .9) / bins * W_, x0 + L / 2, x1 - L / 2), o = {};
+    for (const v of vars){ const d = v.x - x; if (Math.abs(d) < L / 2){ if (R() < (v.af || 1)){ o.sp = .5 + d / L; o.b = v.b; } if (v.feat) o.feat = 1; break; } }
+    for (const s of spans) if (x + L / 2 > s[0] && x - L / 2 < s[1]) o.feat = 1;
+    if (o.sp === undefined && R() < .025){ o.sp = .1 + R() * .8; o.b = Math.floor(R() * 4); }
+    add(org, x, y + dir * (.016 + cnt[b]++ * step), zc + (R() - .5) * .16, 1, 0, 0, L, o);
+  }
+}
+function backbone(org, x0, x1, y, z = 0){ const m = Math.max(1, Math.round((x1 - x0) / .03)), l = (x1 - x0) / m; for (let k = 0; k < m; k++) add(org, x0 + (k + .5) * l, y, z, 1, 0, 0, l * .94, { kind: 1 }); }
+
+const small = Math.min(innerWidth, innerHeight) < 600, Q = small ? .55 : 1;
+const FLUSEG = [['PB2', 2341], ['PB1', 2341], ['PA', 2233], ['HA', 1778], ['NP', 1565], ['NA', 1413], ['M', 1027], ['NS', 890]];
+function build(){
+  // SARS-CoV-2: 98 tiled amplicons, primer pools above and below. Yellow: spike (21,563 to 25,384 of 29,903)
+  { const G = 29903, X = p => -1 + 2 * p / G, muts = [[241, 3], [3037, 3], [14408, 3], [22995, 0], [23063, 3], [23403, 2], [23604, 0]], n = Math.round(6500 * Q), nA = 98, uw = 2 / (nA + .22), dep = new Int16Array(nA), w = Array.from({ length: nA }, () => .55 + R() * .9), sum = w.reduce((a, b) => a + b);
+    for (let k = 0; k < n; k++){ let q = R() * sum, j = 0; while (q > w[j] && j < nA - 1) q -= w[j++];
+      const a = -1 + j * uw, L = uw * 1.22 * (.5 + R() * .3), left = R() < .5, x = left ? a + L / 2 : a + uw * 1.22 - L / 2, o = {};
+      muts.forEach(m => { const d = X(m[0]) - x; if (Math.abs(d) < L / 2){ o.sp = .5 + d / L; o.b = m[1]; } });
+      if (x > X(21563) && x < X(25384)) o.feat = 1;
+      add(SARS, x, (j % 2 ? -1 : 1) * (.016 + dep[j]++ * .19 / (n / nA * 1.4)), (R() - .5) * .16, 1, 0, 0, L * .95, o); }
+    backbone(SARS, -1, 1, 0); }
+  // Measles: six genes, 15,894 nt. Yellow: the 450 nt at the end of N used for genotyping
+  { const G = 15894, X = p => -1 + 2 * p / G, genes = [[56, 1744], [1748, 3402], [3406, 4872], [4876, 7247], [7251, 9208], [9212, 15854]];
+    line(MEAS, Math.round(6000 * Q), -1, 1, -.13, 1, .27, .045, [.31, .47, .66, .83].map((f, i) => ({ x: -1 + 2 * f, b: i })), [[X(1233), X(1682)]]);
+    genes.forEach(g => backbone(MEAS, X(g[0]) + .012, X(g[1]) - .012, -.13)); }
+  // Mpox: 197 kb, two strands joined by hairpins at each end. Yellow: mutations along the genome that place the clade
+  { const h = .06, n = Math.round(6500 * Q), v = Array.from({ length: 11 }, (_, i) => ({ x: -.88 + i * .172 + (R() - .5) * .07, b: i % 3 ? 3 : 0, feat: 1 }));
+    line(MPOX, n >> 1, -.95, .95, h, 1, .13, .04, v, []); line(MPOX, n >> 1, -.95, .95, -h, -1, .13, .04, v, []);
+    backbone(MPOX, -.94, .94, h); backbone(MPOX, -.94, .94, -h);
+    for (const s of [-1, 1]) for (let k = 0; k < 9; k++){ const a = (k + .5) / 9 * Math.PI; add(MPOX, s * (.94 + Math.sin(a) * h), Math.cos(a) * h, 0, s * Math.cos(a), -Math.sin(a), 0, .02, { kind: 1 }); } }
+  // Influenza A: eight segments. Yellow: HA and NA, and PB2 E627K (nt 1906 of segment 1)
+  { const tot = FLUSEG.reduce((a, s) => a + s[1], 0), n = Math.round(9500 * Q);
+    FLUSEG.forEach(([name, nt], k) => { const x1 = -1 + 2 * nt / 2341, y = .345 - k * .1, z = Math.cos(k / 7 * Math.PI) * .12, v = k === 0 ? [{ x: -1 + 2 * 1906 / 2341, b: 0, feat: 1 }] : [{ x: -1 + (x1 + 1) * (.3 + .06 * k), b: k % 4 }];
+      line(FLU, Math.round(n * nt / tot), -1, x1, y, 1, .062, .05, v, k === 3 || k === 5 ? [[-1, x1]] : [], z); backbone(FLU, -1, x1, y, z);
+      ANCH['s' + k] = [-1, y + .02, z]; ANCH['e' + k] = [x1, y + .02, z]; });
+    ANCH.e627 = [-1 + 2 * 1906 / 2341, .345 + .07, .12]; }
+  // Bacteria: rings drawn to scale with each other, at equal depth of coverage
+  const K = 5.3, dep = 9000 * Q;
+  ring(CPO, Math.round(dep), 1, .33, .09, [{ f: .22, b: 2 }, { f: .48, b: 3 }, { f: .81, b: 1 }], [], 1);
+  longReads(CPO, [0, 1, 2, 3, 4, 5, 6].map(j => [.95 - (j % 3) * .035, j * .92 + R() * .3, 1.3 + R() * .9]), .05);
+  ring(PLAS, Math.round(2600 * Q), 1, .62, .2, [], [[.05, .17]], 2);
+  longReads(PLAS, [[.9, .2, TAU * 1.01], [.8, 2.4, TAU * .93]], .07);
+  ring(MRSA, Math.round(dep * 2.87 / K), 2.87 / K, .33, .09, [{ f: .35, b: 1 }, { f: .7, b: 0 }], [[.008, .03]], 3);
+  ring(CDIF, Math.round(dep * 4.29 / K), 4.29 / K, .33, .09, [{ f: .41, b: 2 }, { f: .63, b: 3 }], [[.183, .19]], 4);
+  // M. tuberculosis H37Rv (NC_000962.3, 4,411,532 bp): rpoB S450L 761155 C>T, katG S315T 2155168 C>G, gyrA D94G 7582 A>G in 31% of reads
+  const tb = [{ f: 761155 / 4411532, b: 3, feat: 1 }, { f: 2155168 / 4411532, b: 2, feat: 1 }, { f: 7582 / 4411532, b: 2, af: .31, feat: 1 }, { f: .31, b: 1 }, { f: .63, b: 1 }, { f: .81, b: 3 }, { f: .9, b: 0 }];
+  ring(TB, Math.round(dep * 1.05), 4.41 / K, .33, .075, tb, [], 1.2);
+  ['rpoB', 'katG', 'gyrA'].forEach((k, i) => { const t = tb[i].f * TAU, r = tb[i].out + .02; ANCH[k] = [Math.sin(t) * r, Math.cos(t) * r, 0]; });
+  { const t = .11 * TAU; ANCH.kpc = [Math.sin(t) * 1.58, Math.cos(t) * 1.58, 0]; }
+  ANCH.o = [0, 0, 0];
+  for (let k = 0, m = Math.round(clamp(innerWidth * innerHeight / 1e6 * 11000, 4000, 17000)); k < m; k++) add(SEA, 0, 0, 0, 1, 0, 0, 1, { kind: 3, sp: R() < .05 ? R() : undefined, b: Math.floor(R() * 4) });
+}
+build();
+
+// ---------- trees: every read also gets a place on a branch ----------
+// Drawn flat, as a tree viewer would: straight branches, right angles, a dot at each tip. A branch length is a whole number of SNPs.
+const TREE = [];
+{ const RT = rng(77), ri = (a, b) => a + Math.floor(RT() * (b - a + 1));
+  const tip = (a, b, hot) => ({ len: ri(a, b), kids: [], hot }), node = (len, kids, hot) => ({ len, kids, hot }), many = (n, f) => Array.from({ length: n }, (_, i) => f(i));
+  const ladder = (n, step, side) => n < 2 ? node(ri(1, step), [tip(1, side), tip(1, side)]) : node(ri(1, step), RT() < .5 ? [tip(1, side), ladder(n - 1, step, side)] : [ladder(n - 1, step, side), tip(1, side)]);
+  const split = (n, a, b) => { if (n < 2) return tip(a, b); const k = ri(1, n - 1); return node(ri(1, Math.ceil(b / 2)), [split(k, a, b), split(n - k, a, b)]); };
+  TREE[SARS] = node(0, many(11, i => i === 3 || i === 7 ? node(ri(3, 7), many(4, () => tip(1, 6))) : tip(3, 14)));                       // a star: fast spread from one ancestor
+  TREE[MEAS] = node(0, [4, 3, 6, 3].map((m, i) => node(ri(10, 18) + i, many(m, () => tip(1, 2)))));                                       // separate introductions, each a tight group
+  TREE[MPOX] = node(0, [tip(2, 4), node(4, [tip(1, 4), tip(1, 5), node(4, many(6, () => tip(1, 7))), node(5, many(4, () => tip(1, 5)))])]);
+  TREE[FLU] = node(0, [tip(2, 4), ladder(14, 3, 5)]);                                                                                      // a ladder: strains replace one another
+  TREE[CPO] = node(0, [node(6, [split(5, 6, 14), node(9, many(4, () => tip(1, 3)))]), split(6, 8, 18)]);
+  TREE[CDIF] = node(0, [split(7, 5, 15), node(12, many(3, () => tip(1, 3))), split(5, 6, 16)]);
+  // MRSA: the cluster that becomes the signal
+  TREE[MRSA] = node(0, [
+    node(6, [node(5, [tip(9, 13), node(4, [tip(8, 11), tip(6, 9)])]), node(7, [node(5, [node(3, [tip(4, 6), tip(3, 5)]), tip(6, 9)]), tip(4, 7)])]),
+    node(4, [node(6, [node(7, [tip(7, 10), tip(6, 9)]), node(4, [node(4, [tip(3, 5), tip(7, 9)]), tip(3, 4)])]),
+      node(3, [node(6, [1, 1, 0, 1, 1].map(l => node(l, [], 1)), 1), node(4, [node(7, [tip(8, 10), tip(6, 8)]), node(5, [tip(5, 7), tip(3, 5)])])])])]);
+  TREE[TB] = node(0, [node(9, [tip(16, 24), node(17, many(4, () => tip(1, 3)))]), node(5, [split(4, 9, 19), tip(20, 28)])]);
+}
+const DIST = {}, DEEP = [];
+const place = [];                                                  // 8 numbers per read: x, y, z, length, direction, in cluster
+{ const RP = rng(5), segs = [], tips = [];
+  TREE.forEach((root, org) => {
+    const leaves = []; let deep = 0; const S_ = segs[org] = [];
+    (function walk(n, d, par){ n.par = par; n.d = d + n.len; deep = Math.max(deep, n.d); if (!n.kids.length){ n.row = leaves.length; leaves.push(n); } n.kids.forEach(k => walk(k, n.d, n)); if (n.kids.length) n.row = (n.kids[0].row + n.kids[n.kids.length - 1].row) / 2; })(root, 0, null);
+    const X = d => -1 + 2 * d / deep, Y = q => .6 - 1.2 * q / (leaves.length - 1), Z = () => 0;
+    (function draw(n){
+      n.kids.forEach(k => {
+        S_.push([X(n.d), Y(n.row), Z(n.row), X(n.d), Y(k.row), Z(k.row), n.hot ? 1 : 0]);
+        if (k.len) S_.push([X(n.d), Y(k.row), Z(k.row), X(k.d), Y(k.row), Z(k.row), k.hot && !k.kids.length ? 1 : 0]);
+        draw(k); });
+    })(root);
+    DEEP[org] = deep; tips[org] = leaves.map(l => [X(l.d), Y(l.row), Z(l.row), l.hot ? 1 : 0]);
+    if (org === MRSA){
+      const up = l => { const a = []; for (let n = l; n; n = n.par) a.push(n); return a; }, dist = (a, b) => { const A = up(a), m = up(b).find(n => A.includes(n)); return a.d + b.d - 2 * m.d; };
+      const hot = leaves.filter(l => l.hot), cold = leaves.filter(l => !l.hot);
+      DIST.n = hot.length; DIST.within = Math.max(...hot.flatMap(a => hot.map(b => dist(a, b)))); DIST.nearest = Math.min(...hot.flatMap(a => cold.map(b => dist(a, b))));
+      ANCH.clus = [Math.max(...hot.map(l => X(l.d))), Y(hot.reduce((a, l) => a + l.row, 0) / hot.length), 0]; ANCH.c0 = [ANCH.clus[0], Y(hot[0].row), 0]; ANCH.c1 = [ANCH.clus[0], Y(hot[hot.length - 1].row), 0]; }
+  });
+  // share each pathogen's reads out along its branches (the CPO's plasmid reads join the CPO tree)
+  const cum = segs.map(S_ => { let t = 0; return S_.map(g => t += Math.hypot(g[3] - g[0], (g[4] - g[1]) * 1.2)); });
+  const seen = new Array(10).fill(0), total = new Array(10).fill(0); for (let i = 0; i < rows.length; i += STRIDE) if (rows[i + 15] === 1) total[rows[i + 7]]++;
+  const reads = rows.length / STRIDE;
+  for (let i = 0; i < reads; i++){
+    const o0 = rows[i * STRIDE + 7], kind = rows[i * STRIDE + 15]; if (o0 === SEA){ place.push(0, 0, 0, 0, 1, 0, 0, 0); continue; }
+    const org = o0 === PLAS ? CPO : o0, C_ = cum[org], end = C_[C_.length - 1], q = kind === 1 ? (seen[o0]++ + .5) / total[o0] * end : RP() * end;
+    let k = C_.findIndex(c => c >= q); if (k < 0) k = C_.length - 1; const g = segs[org][k], w = C_[k] - (k ? C_[k - 1] : 0), f = w ? 1 - (C_[k] - q) / w : 0;
+    const flat = g[0] !== g[3], len = Math.hypot(g[3] - g[0], g[4] - g[1]) || 1;
+    const L = Math.min(len, kind === 1 ? Math.max(.03, end / total[o0]) : .035 + RP() * .05), hf = Math.min(.5, L / 2 / len), t = clamp(f, hf, 1 - hf), j = kind === 1 ? 0 : (RP() - .5) * .003;
+        place.push(lerp(g[0], g[3], t) + (flat ? 0 : j * .6), lerp(g[1], g[4], t) + (flat ? j : 0), 0, L, (g[3] - g[0]) / len, (g[4] - g[1]) / len, 0, g[6]);
+  }
+  tips.forEach((T_, org) => T_.forEach(t => { add(org, 0, 0, 0, 1, 0, 0, 0, { kind: 4 }); place.push(t[0], t[1], t[2], 0, 1, 0, 0, t[3]); }));
+}
+// which reads belong to which pathogen, in random order, for the set scenes
+const POOLS = Array.from({ length: 8 }, () => []), ALLREADS = [];
+{ const RQ = rng(9); for (let i = 0; i < rows.length / STRIDE; i++) if (rows[i * STRIDE + 15] === 0){ const o = rows[i * STRIDE + 7]; POOLS[o === PLAS ? CPO : o].push(i); ALLREADS.push(i); }
+  for (const p of [...POOLS, ALLREADS]) for (let k = p.length - 1; k > 0; k--){ const j = Math.floor(RQ() * (k + 1)), t = p[k]; p[k] = p[j]; p[j] = t; } }
+$('sigIn').textContent = `At most ${DIST.within} SNPs apart`; $('sigOut').textContent = `Next closest case: ${DIST.nearest} SNPs`;
+const N = rows.length / STRIDE, data = new Float32Array(rows);
 
 // ---------- WebGL ----------
-const gl = cv.getContext('webgl2', { antialias: false, alpha: true, premultipliedAlpha: true });
-if (!gl){ story.classList.add('nogl'); hero.classList.add('on'); return; }
 const VS = `#version 300 es
-in vec2 corner; in vec4 iA; in vec4 iB; in vec4 iC; in vec4 iD;
-uniform vec2 res;
-out vec2 vP; out float vL, vW, vA, vTail, vFray, vSeed; out vec3 vC; out vec4 vS;
+precision highp float;
+in vec2 corner; in vec4 iG, iH, iS, iF, iT, iU, iA, iB, iC, iD;
+uniform mat4 uVP, uM[9]; uniform vec4 uO[9]; uniform vec4 uP[9]; uniform vec3 uCol[10], uSnp[4], uSig;
+uniform vec2 res, mouse; uniform vec4 box; uniform vec4 rip[4]; uniform float T, uMix, uTree, camZ, dpr, uCus, uAB, uProg, uLo, uCw; uniform vec3 uFl, uRy; uniform float uRh, uFan, uDim;
+out vec2 vP; out float vL, vW, vS, vA, vSp, vSa; out vec3 vC, vB;
+float ez(float t){ return t < .5 ? 4.*t*t*t : 1. - pow(-2.*t + 2., 3.) * .5; }
 void main(){
-  float hl = iA.w * 0.5, hw = iB.x * 0.5;
-  vec2 dir = vec2(cos(iA.z), sin(iA.z)), nrm = vec2(-dir.y, dir.x);
-  vec2 ext = vec2(hl + hw + 1.0, hw + 1.0);
-  vec2 lp = corner * ext;
-  vec2 p = iA.xy + dir * lp.x + nrm * lp.y;
-  vP = lp; vL = iA.w; vW = iB.x; vA = iB.y; vTail = iB.z; vFray = iB.w; vC = iC.rgb; vSeed = iC.a; vS = iD;
-  vec2 cl = p / res * 2.0 - 1.0;
-  gl_Position = vec4(cl.x, -cl.y, 0.0, 1.0);
+  int org = int(iH.w + .5), kind = int(iF.w + .5);
+  vec3 a, b, col = uCol[org]; float al, w, z = iS.z, sa = 1., spv = iF.y; int bk = int(iF.z + .5);
+  const vec3 BONE = vec3(.91, .933, .941), GREY = vec3(.42, .52, .66);
+  if (kind == 3){                                    // grey background reads, drifting at different depths
+    float sx = res.x * 1.9, x = mod(iS.x * sx + T * (10. + z * 34.), sx) - sx * .5, l = (6. + iS.w * 15.);
+    vec3 p = vec3(x, (iS.y - .5) * res.y * 1.7, -650. + z * 800.);
+    a = p - vec3(l * .5, 0, 0); b = p + vec3(l * .5, 0, 0); al = .05 + z * .13; w = 1.; sa = 2.4;
+  } else {
+    // the shared stream: eight lanes enter on the left and mix as they go
+    float sp = box.y - box.x, f = fract(iS.x + T * (.045 + z * .035)), m = smoothstep(.16, .72, f);
+    float lane = ((float(min(org, 7)) + .5) / 8. - .5) * -2. * box.w + (iS.y - .5) * box.w * .17;
+    float y0 = mix(lane, (iS.y - .5) * 2. * box.w, m);
+    // quality control: each sample keeps its lane, the gate at the middle drops some reads and tidies the rest
+    int og = min(org, 7) == 7 || org < 7 ? min(org, 7) : 7; if (org == 8) og = 4;
+    float ln = ((float(og) + .5) / 8. - .5) * -2. * box.w, gate = step(.5, f), rej = step(fract(iS.w * 91.7), .24), past = clamp((f - .5) / .24, 0., 1.);
+    float y1 = ln + (iS.y - .5) * box.w * mix(.2, .1, smoothstep(.5, .58, f)) - rej * past * past * box.w * .5 * (.5 + z);
+    // workflows: lanes sort themselves into three routes and the reads grow into longer sequence
+    int rt = og < 3 ? 0 : (og == 3 || og == 7) ? 1 : 2; float sub = og < 3 ? float(1 - og) : og == 3 ? .55 : og == 7 ? -.55 : float(5 - og);
+    float rm = smoothstep(.02, .26, f), y2 = mix(mix(ln, uRy[rt] - box.z + sub * uRh * 1.05, uFan) + (iS.y - .5) * mix(box.w * .1, uRh * .6, uFan), uRy[rt] - box.z + sub * uRh * .62 + (iS.y - .5) * uRh * mix(.55, .3, smoothstep(.3, .9, f)), rm);
+    float yy = dot(uFl, vec3(y0, y1, y2)) + sin(T * .7 + iS.w * 30. + f * 9.) * 3. * (uFl.x + .3);
+    vec3 s = vec3(box.x + f * sp, box.z + yy, (z - .5) * mix(60., 330., uFl.x));
+    float sl = (6. + iS.w * 9.) * (1. + uFl.z * 3. * smoothstep(.3, .95, f)), fade = clamp(min(f, 1. - f) * 14., 0., 1.);
+    float seen = mix(1., .8, gate) * (1. - rej * smoothstep(.55, 1., past)), qa = mix(.36, .75, gate) * seen;
+    col = mix(col, GREY, uFl.y * (1. - uMix) * max(.38 * (1. - gate), rej * gate * .9));
+    vec3 s0 = s - vec3(sl * .5, 0, 0), s1 = s + vec3(sl * .5, 0, 0);
+    // this read's place in its genome
+    float e2 = kind > 3 ? 1. : ez(clamp(uTree * 1.6 - iS.z * .6, 0., 1.)), eT = ez(clamp(uTree * 2. - 1., 0., 1.));
+    vec3 h = mix(iH.xyz * iG.w, iU.xyz * iT.w, e2) * .5, lc = mix(iG.xyz, iT.xyz, e2);   // genome place to branch place
+    vec3 g0 = (uM[org] * vec4(lc - h, 1)).xyz, g1 = (uM[org] * vec4(lc + h, 1)).xyz;
+    float ft = e2 > .5 ? iU.w : iF.x;
+    float e = ez(clamp(uMix * 1.7 - iS.w * .7, 0., 1.));
+    vec3 sw = vec3(sin(iS.w * 40.), cos(iS.x * 50.), sin(iS.y * 60.)) * vec3(90, 120, 260) * sin(3.14159 * e) + (kind > 3 ? vec3(0) : vec3(sin(iS.x * 44.), cos(iS.w * 37.), sin(iS.y * 51.)) * vec3(50, 60, 150) * sin(3.14159 * e2));
+    a = mix(s0, g0, e) + sw; b = mix(s1, g1, e) + sw;
+    vec4 O = uO[org];                                // alpha, highlight, read width, share of reads shown
+    float ga = O.x, hl = O.y;
+    if (kind == 4){ w = uP[org].w * (1. + iU.w * hl * .35); ga *= eT * 1.7 * (iU.w > .5 ? 1. + hl : 1. - hl * .35); col = iU.w > .5 ? mix(col, uSig, hl) : mix(col, vec3(1), .25); }
+    else if (kind == 1){ col = mix(vec3(.91, .933, .941), iU.w > .5 ? mix(col, uSig, hl) : col, e2); ga *= mix(1.15, 1.9, e2) * (1. - e2 * hl * (iU.w > .5 ? 0. : .62)); w = O.z * 1.1; }
+    else if (kind == 2){ col = mix(vec3(.91, .933, .941), col, e2); ga *= .95 * (1. - e2 * .6); w = O.z * 1.05; }
+    else {
+      w = O.z; ga *= iS.y < O.w ? 1. : 0.;
+      if (ft > .5){ col = mix(col, uSig, hl); w *= 1. + hl * .15 * (1. - e2); ga *= 1. + hl * uP[org].y * (1. - e2 * .85); } else { ga *= 1. - hl * .45; col = mix(col, vec3(.42, .52, .66), hl * uP[org].z); }
+      if (ft < .5) sa = 1. - hl * .75;
+    }
+    if (kind == 0) ga *= 1. - e2 * .7;
+    float str = kind == 0 && fract(iS.y * 37.) < .5 ? dot(uFl, vec3(mix(.6, .34, m), qa, mix(.34, .26, f) * uDim)) * fade : 0.;
+    al = mix(str, ga, e); w = mix(1.3, w, e); sa *= mix(.8, uP[org].x, e) * (1. - e2);
+    if (kind == 0 && e < .5 && uFl.y > .5 && gate < .5 && fract(iS.z * 53.) < .15){ spv = .9; bk = 3; sa = .9; }   // adapter still attached
+    // scenes with a set place for every read: the opening, compute, validation, the message, the epidemic curve
+    if (uCus > 0.){
+      float e3 = ez(clamp(uCus * 1.7 - iS.w * .7, 0., 1.)), ab = ez(clamp(uAB * 1.7 - iS.x * .7, 0., 1.));
+      if (kind == 0){
+        vec2 da = vec2(cos(iA.w), sin(iA.w)) * iA.z * .5, db = vec2(cos(iB.w), sin(iB.w)) * iB.z * .5;
+        vec3 ca = vec3(iA.xy, iC.w), cb = vec3(iB.xy, iD.w);
+        vec3 k3 = vec3(sin(iS.y * 61.), cos(iS.z * 47.), sin(iS.w * 83.)) * vec3(70, 80, 180);
+        vec3 k0 = mix(ca - vec3(da, 0), cb - vec3(db, 0), ab) + k3 * sin(3.14159 * ab), k1 = mix(ca + vec3(da, 0), cb + vec3(db, 0), ab) + k3 * sin(3.14159 * ab);
+        a = mix(a, k0, e3) + k3 * sin(3.14159 * e3); b = mix(b, k1, e3) + k3 * sin(3.14159 * e3);
+        float rv = mix(uLo, 1., smoothstep(iD.y, iD.y + .1, uProg)); vec4 K = ab < .5 ? iC : iD;
+        vec3 cc = K.z < .5 ? uCol[org] : K.z < 1.5 ? uSig : K.z < 2.5 ? BONE : GREY;
+        col = mix(col, cc, e3); al = mix(al, mix(iC.x, iD.x * rv, ab), e3); w = mix(w, uCw, e3); sa *= 1. - e3;
+      } else al *= 1. - smoothstep(0., .5, uCus);
+    }
+  }
+  vec4 c0 = uVP * vec4(a, 1), c1 = uVP * vec4(b, 1);
+  float d = .5 * (c0.w + c1.w);
+  if (al < .004 || c0.w < 40. || c1.w < 40.){ gl_Position = vec4(2, 2, 2, 1); return; }
+  vec2 p0 = (c0.xy / c0.w * .5 + .5) * res, p1 = (c1.xy / c1.w * .5 + .5) * res, mid = .5 * (p0 + p1);
+  vec2 dm = mid - mouse; float md = length(dm);      // reads part around the pointer
+  vec2 off = vec2(0);
+  if (md < 120.){ float q = 1. - md / 120.; off += dm / max(md, 1.) * q * q * (14. + z * 34.); al *= 1. + q * .5; }
+  for (int i = 0; i < 4; i++){ float age = T - rip[i].z; if (age < 0. || age > 2.4) continue; vec2 dr = mid - rip[i].xy; float r = length(dr), q = exp(-pow((r - age * 540.) / 55., 2.)) * exp(-age * 1.5); off += dr / max(r, 1.) * q * (24. + z * 36.); al *= 1. + q; }
+  p0 += off; p1 += off;
+  float per = camZ / d, coc = clamp(abs(d - camZ) - 170., 0., 900.) * .0085;   // out of focus away from the subject
+  w *= per; float W2 = w + coc; al *= w / W2 * (coc > 0. ? mix(1., .8, clamp(coc / 6., 0., 1.)) : 1.);
+  vec2 dir = p1 - p0; float L = length(dir); dir = L > .001 ? dir / L : vec2(1, 0); vec2 nrm = vec2(-dir.y, dir.x);
+  float pad = 1.5 + coc, hl2 = L * .5 + W2 * .5 + pad, hw = W2 * .5 + pad;
+  vP = corner * vec2(hl2, hw); vL = L; vW = W2; vS = max(1. / dpr, coc * .9); vA = al; vC = col;
+  vSp = spv; vSa = spv < 0. ? 0. : sa; vB = uSnp[bk];
+  vec2 pos = mid + off + dir * vP.x + nrm * vP.y;
+  gl_Position = vec4(pos / res * 2. - 1., 0, 1);
 }`;
 const FS = `#version 300 es
 precision highp float;
-in vec2 vP; in float vL, vW, vA, vTail, vFray, vSeed; in vec3 vC; in vec4 vS;
-uniform float dpr; uniform vec3 tailCol; uniform vec3 snpCol[4]; uniform float baseMode;
-out vec4 o;
+in vec2 vP; in float vL, vW, vS, vA, vSp, vSa; in vec3 vC, vB; out vec4 o;
 void main(){
-  float hl = vL * 0.5;
-  vec2 q = vec2(max(abs(vP.x) - hl, 0.0), vP.y);
-  float d = length(q) - vW * 0.5;
-  float aa = clamp(0.5 - d * dpr, 0.0, 1.0);
-  // mutation dot: a short, slightly wider mark at a fixed point along the read
-  float sAA = 0.0;
-  if (vS.x >= 0.0 && vS.z > 0.004){
-    float sx = vP.x - (vS.x - 0.5) * vL;
-    vec2 qs = vec2(max(abs(sx) - 1.1, 0.0), vP.y);
-    sAA = clamp(0.5 - (length(qs) - vW * 0.5 - 0.45) * dpr, 0.0, 1.0);
-  }
-  if (aa <= 0.0 && sAA <= 0.0) discard;
-  float s = (vP.x + hl) / max(vL, 0.001);
-  vec3 c = vC;
-  if (vTail > 0.001 && s > 1.0 - vTail) c = tailCol;
-  if (baseMode > 0.5){
-    float cell = floor((vP.x + hl) / 3.0);
-    float h = fract(sin(cell * 12.9898 + vSeed * 78.233) * 43758.5453);
-    int bk = int(h * 4.0);
-    vec3 bc = bk == 0 ? snpCol[0] : bk == 1 ? snpCol[1] : bk == 2 ? snpCol[2] : snpCol[3];
-    c = mix(c, bc, 0.85);
-  }
-  float a = vA * aa;
-  if (vFray > 0.001 && s > 1.0 - vFray){ float m = step(0.42, fract(vP.x / 3.1 + vSeed * 7.0)); a *= m * 0.8; }
-  if (sAA > 0.0){
-    int k = int(vS.y + 0.5);
-    vec3 sc = k == 0 ? snpCol[0] : k == 1 ? snpCol[1] : k == 2 ? snpCol[2] : snpCol[3];
-    float sa = vS.z * sAA;
-    c = mix(c, sc, sAA); a = max(a, sa);
-  }
+  float d = length(vec2(max(abs(vP.x) - vL * .5, 0.), vP.y)) - vW * .5;
+  float a = clamp(.5 - d / vS, 0., 1.) * vA; vec3 c = vC;
+  if (vSa > .01){ float x = vP.x - (vSp - .5) * vL, q = length(vec2(max(abs(x) - vW * .7, 0.), vP.y)) - vW * .5 - .3; float k = clamp(.5 - q / vS, 0., 1.); c = mix(c, vB, k * min(1., vSa * 2.)); a = max(a, k * min(1., vA * 2.2) * vSa); }
+  if (a < .003) discard;
   o = vec4(c * a, a);
 }`;
-function sh(type, src){ const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s)); return s; }
-const prog = gl.createProgram();
-gl.attachShader(prog, sh(gl.VERTEX_SHADER, VS)); gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, FS)); gl.linkProgram(prog);
-if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog));
-gl.useProgram(prog);
-const U = { res: gl.getUniformLocation(prog, 'res'), dpr: gl.getUniformLocation(prog, 'dpr'), tailCol: gl.getUniformLocation(prog, 'tailCol'), baseMode: gl.getUniformLocation(prog, 'baseMode'), snpCol: gl.getUniformLocation(prog, 'snpCol') };
-const vao = gl.createVertexArray(); gl.bindVertexArray(vao);
-const qb = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, qb);
-gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 1,-1, -1,1, 1,1]), gl.STATIC_DRAW);
-const aCorner = gl.getAttribLocation(prog, 'corner'); gl.enableVertexAttribArray(aCorner); gl.vertexAttribPointer(aCorner, 2, gl.FLOAT, false, 0, 0);
-const ib = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, ib);
-const STRIDE = 16;
-['iA','iB','iC','iD'].forEach((n, k) => { const loc = gl.getAttribLocation(prog, n); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 4, gl.FLOAT, false, STRIDE * 4, k * 16); gl.vertexAttribDivisor(loc, 1); });
-gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE);
-gl.uniform3fv(U.tailCol, C_ADAPT);
-gl.uniform3fv(U.snpCol, new Float32Array([].concat(...SNPC)));
+const VQ = `#version 300 es
+in vec2 corner; out vec2 uv; void main(){ uv = corner * .5 + .5; gl_Position = vec4(corner, 0, 1); }`;
+const FB = `#version 300 es
+precision highp float; in vec2 uv; uniform sampler2D tex; uniform vec2 d; out vec4 o;
+void main(){ vec3 s = texture(tex, uv).rgb * .227; s += (texture(tex, uv + d * 1.385).rgb + texture(tex, uv - d * 1.385).rgb) * .316; s += (texture(tex, uv + d * 3.231).rgb + texture(tex, uv - d * 3.231).rgb) * .0703; o = vec4(s, 1); }`;
+const FC = `#version 300 es
+precision highp float; in vec2 uv; uniform sampler2D tex, glow; out vec4 o;
+void main(){ vec3 c = texture(tex, uv).rgb + texture(glow, uv).rgb * .45; float m = max(c.r, max(c.g, c.b)), k = 1. - exp(-m * 1.15); c *= k / max(m, .0001); o = vec4(c, k); }`;
+function prog(vs, fs, names){
+  const p = gl.createProgram(); for (const [t, s] of [[gl.VERTEX_SHADER, vs], [gl.FRAGMENT_SHADER, fs]]){ const h = gl.createShader(t); gl.shaderSource(h, s); gl.compileShader(h); if (!gl.getShaderParameter(h, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(h)); gl.attachShader(p, h); }
+  gl.bindAttribLocation(p, 0, 'corner'); gl.linkProgram(p); if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
+  const u = {}; names.forEach(n => u[n] = gl.getUniformLocation(p, n)); return { p, u };
+}
+const P1 = prog(VS, FS, ['uVP', 'uM', 'uO', 'uP', 'uCol', 'uSnp', 'uSig', 'res', 'mouse', 'box', 'rip', 'T', 'uMix', 'uTree', 'camZ', 'dpr', 'uCus', 'uAB', 'uProg', 'uLo', 'uCw', 'uFl', 'uRy', 'uRh', 'uFan', 'uDim']), PB = prog(VQ, FB, ['tex', 'd']), PC = prog(VQ, FC, ['tex', 'glow']);
+const qb = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, qb); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+const v1 = gl.createVertexArray(), v2 = gl.createVertexArray();
+for (const v of [v1, v2]){ gl.bindVertexArray(v); gl.bindBuffer(gl.ARRAY_BUFFER, qb); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0); }
+gl.bindVertexArray(v1); gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
+['iG', 'iH', 'iS', 'iF'].forEach((n, k) => { const l = gl.getAttribLocation(P1.p, n); gl.enableVertexAttribArray(l); gl.vertexAttribPointer(l, 4, gl.FLOAT, false, STRIDE * 4, k * 16); gl.vertexAttribDivisor(l, 1); });
+gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(place), gl.STATIC_DRAW);
+['iT', 'iU'].forEach((n, k) => { const l = gl.getAttribLocation(P1.p, n); gl.enableVertexAttribArray(l); gl.vertexAttribPointer(l, 4, gl.FLOAT, false, 32, k * 16); gl.vertexAttribDivisor(l, 1); });
+gl.useProgram(P1.p); gl.uniform3fv(P1.u.uCol, COL.flatMap(hex)); gl.uniform3fv(P1.u.uSnp, ['#3DBE7A', '#4A90E2', '#E07B39', '#E5484D'].flatMap(hex)); gl.uniform3fv(P1.u.uSig, hex('#FFD166'));
+const HF = !!gl.getExtension('EXT_color_buffer_float') || !!gl.getExtension('EXT_color_buffer_half_float');
+// one buffer per set scene; switching scenes only changes which two are read
+const VB = {}; let slotA = null, slotB = null;
+function useSlots(){ gl.bindVertexArray(v1); [['iA', slotA, 0], ['iC', slotA, 16], ['iB', slotB, 0], ['iD', slotB, 16]].forEach(([n, k, off]) => { const l = gl.getAttribLocation(P1.p, n); gl.bindBuffer(gl.ARRAY_BUFFER, VB[k]); gl.enableVertexAttribArray(l); gl.vertexAttribPointer(l, 4, gl.FLOAT, false, 32, off); gl.vertexAttribDivisor(l, 1); }); }
+const FBO = [];
+function target(k, w, h){
+  if (FBO[k]){ gl.deleteTexture(FBO[k].t); gl.deleteFramebuffer(FBO[k].f); }
+  const t = gl.createTexture(), f = gl.createFramebuffer(); gl.bindTexture(gl.TEXTURE_2D, t); gl.texImage2D(gl.TEXTURE_2D, 0, HF ? gl.RGBA16F : gl.RGBA8, w, h, 0, gl.RGBA, HF ? gl.HALF_FLOAT : gl.UNSIGNED_BYTE, null);
+  for (const [a, b] of [[gl.TEXTURE_MIN_FILTER, k ? gl.LINEAR : gl.LINEAR_MIPMAP_LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, a, b);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, f); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, 0); FBO[k] = { t, f, w, h };
+}
 
-// ---------- layout & data ----------
-let kBox = 1, W = 0, H = 0, dpr = 1, mobile = false, box, A, labels = [], gate, inst, NB, NA, NF, N, D;
+// ---------- layout: where each genome sits in each beat ----------
+let sharp = 2, W, H, dpr, phone, S, camZ, BEATS = [], cur = 0;
+const KEYS = ['x', 'y', 'z', 's', 'sy', 'rx', 'ry', 'rz', 'al', 'hl', 'wd', 'fr', 'sn', 'bo', 'ds', 'tp'];
+const TF = o => Object.assign({ x: 0, y: 0, z: 0, s: 100, sy: 1, rx: 0, ry: 0, rz: 0, al: .5, hl: 0, wd: 1.15, fr: 1, sn: .6, bo: .7, ds: 0, tp: 4 }, o);
+function sizeCanvases(){
+  cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); target(0, cv.width, cv.height);
+  const d2 = Math.min(2, devicePixelRatio || 1); ln.width = Math.round(W * d2); ln.height = Math.round(H * d2); lc.setTransform(d2, 0, 0, d2, 0, 0); sky.width = W; sky.height = H;
+}
 function layout(){
-  dpr = Math.min(2, devicePixelRatio || 1);
-  W = stage.clientWidth; H = stage.clientHeight; mobile = W < 820;
-  cv.width = ov.width = sky.width = Math.round(W * dpr); cv.height = ov.height = sky.height = Math.round(H * dpr);
-  sc2.setTransform(dpr, 0, 0, dpr, 0, 0);
-  gl.viewport(0, 0, cv.width, cv.height);
-  oc.setTransform(dpr, 0, 0, dpr, 0, 0);
-  const pad = Math.max(20, Math.min(56, W * 0.04));
-  box = mobile ? { x: pad, y: 108, w: W - 2 * pad, h: H * 0.44 } : { x: W * 0.40, y: H * 0.14, w: W * 0.56, h: H * 0.72 };
-  A = mobile ? { x: pad, y: 96, w: W - 2 * pad, h: H * 0.46 } : { x: W * 0.43, y: H * 0.10, w: W * 0.54, h: H * 0.78 };
-  build();
-}
-
-// pathogen silhouettes, sampled row by row into read-sized slots
-const CAST = [
-  { name: 'SARS-CoV-2' }, { name: 'Influenza A' }, { name: 'Measles' }, { name: 'Mpox' },
-  { name: 'CPO' }, { name: 'MRSA' }, { name: 'C. difficile', it: true }, { name: 'M. tuberculosis', it: true }
-];
-function microbeSlots(R){
-  const S = Math.min(A.w, A.h);
-  const off = document.createElement('canvas'), c = off.getContext('2d', { willReadFrequently: true });
-  off.width = Math.ceil(W); off.height = Math.ceil(H);
-  c.lineCap = 'round'; c.lineJoin = 'round';
-  const P_ = (fx, fy) => [A.x + fx * A.w, A.y + fy * A.h];
-  const col = g => `rgb(${40 + g * 25},0,0)`;
-  const rr = (x, y, w, h, r) => { c.beginPath(); if (c.roundRect) c.roundRect(x, y, w, h, r); else c.rect(x, y, w, h); };
-  function virus(g, fx, fy, r, spikes, spLen, knob, wob, lw){
-    const [cx, cy] = P_(fx, fy), rad = th => r * S * (1 + wob * Math.sin(th * 3 + g) + wob * 0.6 * Math.sin(th * 5 + 1));
-    c.fillStyle = c.strokeStyle = col(g); c.beginPath();
-    for (let q = 0; q <= 90; q++){ const th = q / 90 * Math.PI * 2; c.lineTo(cx + Math.cos(th) * rad(th), cy + Math.sin(th) * rad(th)); }
-    c.fill(); c.lineWidth = lw;
-    for (let j = 0; j < spikes; j++){
-      const th = j / spikes * Math.PI * 2 + 0.13, r1 = rad(th) - 1, r2 = r1 + spLen * S;
-      c.beginPath(); c.moveTo(cx + Math.cos(th) * r1, cy + Math.sin(th) * r1); c.lineTo(cx + Math.cos(th) * r2, cy + Math.sin(th) * r2); c.stroke();
-      if (knob){ c.beginPath(); c.arc(cx + Math.cos(th) * r2, cy + Math.sin(th) * r2, knob * S, 0, Math.PI * 2); c.fill(); }
+  W = stage.clientWidth; H = stage.clientHeight; phone = W < PHONE; dpr = Math.min(sharp, devicePixelRatio || 1);
+  sizeCanvases(); const gw = Math.max(2, Math.round(W / 3)), gh = Math.max(2, Math.round(H / 3)); target(1, gw, gh); target(2, gw, gh);
+  camZ = Math.max(W, H) * 1.15;
+  const capMax = a => Math.max(...a.map(c => c.offsetHeight)), tall = [8, 9, 10, 12], capG = capMax(caps.filter((c, i) => i && !tall.includes(i))), capC = capMax(caps.filter((c, i) => tall.includes(i)));
+  S = phone ? { x: 20, y: 60, w: W - 40, h: H - 60 - 66 - capG - 14 } : { x: W * .4, y: 84, w: W * .6 - Math.max(24, W * .035), h: H - 84 - 74 };
+  labs.innerHTML = ''; BEATS = [];
+  const tilt = -.62, cell = {}, small_ = phone ? 13 : 14;
+  // gallery cells: [left, top, width, height, page]
+  if (phone){
+    const h3 = S.h / 3, h2 = S.h / 2; [SARS, MEAS, MPOX].forEach((o, k) => cell[o] = [S.x, S.y + k * h3, S.w, h3, 0]);
+    cell[FLU] = [S.x, S.y, S.w, h2, 1]; cell[CPO] = [S.x, S.y + h2, S.w, h2, 1];
+    cell[TB] = [S.x, S.y, S.w / 2, h2, 2]; cell[CDIF] = [S.x + S.w / 2, S.y, S.w / 2, h2, 2]; cell[MRSA] = [S.x + S.w * .2, S.y + h2, S.w * .6, h2, 2];
+  } else {
+    const lw = S.w * .4, rx = S.x + S.w * .45, rw = S.w * .275, h4 = S.h / 4, h2 = S.h / 2;
+    [SARS, MEAS, MPOX, FLU].forEach((o, k) => cell[o] = [S.x, S.y + k * h4, lw, h4, 0]);
+    [[CPO, 0, 0], [MRSA, 1, 0], [CDIF, 0, 1], [TB, 1, 1]].forEach(([o, c, r]) => cell[o] = [rx + c * rw, S.y + r * h2, rw, h2, 0]);
+  }
+  const world = (px, py) => [px - W / 2, H / 2 - py], labH = phone ? 40 : 46, pages = phone ? 3 : 1;
+  const ringS = phone ? Math.min(S.w * .25 / 1.24, (S.h / 2 - labH) / 2 / 1.2) : Math.min(S.w * .275 * .5 / 1.36, (S.h / 2 - labH - 30) / 2 / 1.3);
+  function gallery(pg, hl){
+    const t = [];
+    for (let o = 0; o < 8; o++){
+      const [cx, cy, cw, ch, p] = cell[o], shift = (p - pg) * W * 1.15, lin = o < 4;
+      if (lin){ const s = Math.min(cw / 2 - 4, 260), avail = ch - labH - (phone ? 14 : 20), sy = Math.min(1.35, avail / (s * (o === FLU ? 1.02 : .56))); const [x, y] = world(cx + cw / 2, cy + labH + avail / 2 + (o === FLU ? 16 : 8));
+        t[o] = TF({ x: x + shift, y, s, sy, rx: -.2, ry: .1, al: p === pg ? .6 : 0, hl, fr: .75, wd: 1.05, sn: hl ? .12 : .5, ds: o === MPOX ? .5 : .2 }); }
+      else { const [x, y] = world(cx + cw / 2, cy + (ch - labH) / 2); const big = o === CPO && phone;
+        t[o] = TF({ x: x + shift - (o === CPO ? ringS * (phone ? .5 : .12) : 0), y: y - (o === CPO && !phone ? 10 : 0), s: ringS * (big ? 1.05 : 1), rx: tilt, al: p === pg ? .5 : 0, hl, fr: .55, wd: 1.05, sn: hl ? .12 : .5, ds: o === TB ? .4 : .2 }); }
     }
+    const c = t[CPO]; t[PLAS] = TF({ ...c, x: c.x + c.s * (phone ? 1.95 : 1.02), y: c.y + c.s * (phone ? .45 : 1.12), z: 30, s: c.s * .27, al: c.al * 1.1, fr: .6, bo: .9 });
+    return t;
   }
-  function rod(g, fx, fy, len, wid, rot){ const [cx, cy] = P_(fx, fy); c.save(); c.translate(cx, cy); c.rotate(rot); c.fillStyle = col(g); rr(-len*S/2, -wid*S/2, len*S, wid*S, wid*S/2); c.fill(); c.restore(); }
-  function pox(g, fx, fy, w, h, rot){
-    const [cx, cy] = P_(fx, fy); c.save(); c.translate(cx, cy); c.rotate(rot); c.fillStyle = col(g);
-    rr(-w*S/2, -h*S/2, w*S, h*S, h*S*0.32); c.fill();
-    c.globalCompositeOperation = 'destination-out'; c.lineWidth = Math.max(1.6, S * 0.005);
-    for (let k = -4; k <= 4; k++){ c.beginPath(); for (let q = 0; q <= 30; q++){ const u = q / 30; c.lineTo((u - .5) * w * S * .84, k * h * S * .1 + Math.sin(u * 14 + k) * S * .006); } c.stroke(); }
-    c.restore();
-  }
-  virus(0, .13, .17, .075, 16, .04, .016, 0, Math.max(2.5, S * .011));
-  virus(1, .50, .14, .066, 34, .026, .006, .035, 2.4);
-  virus(2, .86, .20, .092, 48, .017, 0, .06, 2);
-  pox(3, .19, .52, .2, .14, .22);
-  rod(4, .55, .47, .25, .1, -.22);
-  { const [px, py] = P_(.69, .33); c.strokeStyle = col(4); c.lineWidth = Math.max(2.5, S * .011); c.beginPath(); c.arc(px, py, S * .035, 0, Math.PI * 2); c.stroke(); }
-  { c.fillStyle = col(5); const [cx, cy] = P_(.87, .54), d = S * .032 * 1.9;
-    [[0,0],[1,0],[-1,0],[.5,.87],[-.5,.87],[.5,-.87],[-.5,-.87],[1.5,.87],[0,1.74],[1,-1.74]].forEach(([u, v]) => { c.beginPath(); c.arc(cx + u*d, cy + v*d, S * .032, 0, Math.PI * 2); c.fill(); }); }
-  { const [cx, cy] = P_(.30, .84), len = .3 * S, rot = .1; rod(6, .30, .84, .3, .06, rot);
-    c.save(); c.translate(cx, cy); c.rotate(rot); c.fillStyle = col(6); c.beginPath(); c.ellipse(len/2 - S*.035, 0, S*.045, S*.042, 0, 0, Math.PI*2); c.fill(); c.restore(); }
-  [[.63, .82, .35], [.725, .87, -.25], [.81, .8, .55], [.9, .86, -.1], [.7, .76, -.6], [.86, .92, .3]].forEach(([x, y, a]) => rod(7, x, y, .072, .024, a));
+  // a genome that isn't in focus slides past the camera and fades
+  const away = (list, ref) => { const g = gallery(ref, 1); return g.map((q, o) => list[o] || TF({ ...q, x: q.x * 1.9 + (o % 2 ? 260 : -60), y: q.y * 2.1, z: o % 3 ? 520 : -900, al: 0 })); };
+  const SG = { ...S }, SO = phone ? { ...S, h: H - 60 - 66 - caps[0].offsetHeight - 14 } : S;
+  if (phone) S = { ...S, h: H - 60 - 66 - capC - 14 };
+  const rad = phone ? Math.min(S.w * .5 / 1.2, (S.h - 74) / 2 / 1.02) : Math.min(S.w * .5 / 1.42, S.h / 2 / 1.28), C = world(S.x + S.w / 2, S.y + S.h / 2);
+  const beat = (step, tf, mix, hold, cls = '') => BEATS.push({ step, tf, mix, hold, cls, tree: 0, move: 1.6, flat: 0, labs: [] }) - 1;
+  const scene = (step, name, hold, o = {}) => { const b = beat(step, null, null, hold); Object.assign(BEATS[b], { cus: name, flat: 1, lo: 0, cw: 1.4 }, o); return b; };
+  const lab = (b, html, cls, o) => { const el = document.createElement('div'); el.className = 'lab ' + cls; el.innerHTML = html; labs.appendChild(el); el._w = el.offsetWidth; BEATS[b].labs.push({ el, ...o }); return el; };
+  const galLabs = (b, pg) => ORG.forEach((o, k) => { const c = cell[k]; if (c[4] !== pg) return; const lin = k < 4, tight = !lin && !phone && c[2] < 190, s0 = lin ? Math.min(c[2] / 2 - 4, 260) : 0;
+    const el = lab(b, `<b style="color:${COL[k]}">${o.n}</b><span class="g">${tight ? o.g.replace(' · ', '<br>') : o.g}</span><span class="t">${phone || tight ? '' : o.q + (lin ? ' &nbsp;' : '<br>')}<span class="w" style="display:inline">${o.a}</span></span>`, 'gal', {});
+    el.style.cssText = lin ? `transform:translate(${c[0] + c[2] / 2 - s0}px,${c[1]}px)` : `transform:translate(${c[0] + c[2] / 2}px,${c[1] + (c[3] - labH) / 2 + ringS * (k === MRSA ? .95 : k === CPO && phone ? 1.42 : 1.28) * .86 + (phone ? 12 : 18)}px) translateX(-50%);text-align:center`; });
 
-  const img = c.getImageData(0, 0, off.width, off.height).data, ow = off.width, oh = off.height;
-  const alphaAt = (x, y) => (x < 0 || y < 0 || x >= ow || y >= oh) ? 0 : img[(y * ow + x) * 4 + 3];
-  const grpAt = (x, y) => Math.round((img[(y * ow + x) * 4] - 40) / 25);
-  const rowH = mobile ? 2.4 : 2.6, slots = [], bb = CAST.map(() => ({ x1: 1e9, x2: -1e9, y1: 1e9, y2: -1e9, sx: 0, sy: 0, n: 0 }));
-  function chop(a, b, y, g){
-    let x = a;
-    while (x < b - 1){
-      let L = Math.min(b - x, 5 + R() * 11); if (b - x - L < 4) L = b - x;
-      const mx = Math.round(x + L / 2), edge = x === a || x + L >= b || alphaAt(mx, y - 4) < 128 || alphaAt(mx, y + 4) < 128;
-      slots.push([x + L / 2, y, Math.max(1.4, L - 1.4), g, edge ? 1 : .55]);
-      if (bb[g]){ const q = bb[g]; q.x1 = Math.min(q.x1, x); q.x2 = Math.max(q.x2, x + L); q.y1 = Math.min(q.y1, y); q.y2 = Math.max(q.y2, y); q.sx += x + L / 2; q.sy += y; q.n++; }
-      x += L;
-    }
-  }
-  for (let y = Math.max(0, Math.floor(A.y - S * .12)); y < Math.min(oh, A.y + A.h + S * .12); y += rowH){
-    const yy = Math.round(y); let run = -1, rg = -1;
-    for (let x = 0; x <= ow; x++){
-      const on = x < ow && alphaAt(x, yy) > 128, g = on ? grpAt(x, yy) : -1;
-      if (on && run < 0){ run = x; rg = g; }
-      else if (run >= 0 && (!on || g !== rg)){ chop(run, x, yy, rg); run = on ? x : -1; rg = g; }
-    }
-  }
-  labels = bb.map((b, g) => ({ g, x: (b.x1 + b.x2) / 2, y: b.y2 + (mobile ? 13 : 18), x1: b.x1, x2: b.x2, y1: b.y1, y2: b.y2, cx: b.sx / Math.max(1, b.n), cy: b.sy / Math.max(1, b.n) }));
-  return slots;
-}
+  // ---- scenes where every read has a set place ----
+  const pools = POOLS, st = {}, blank = () => new Float32Array(N * 8);
+  // slots: [x, y, length, angle, alpha, phase, colour (0 own, 1 yellow, 2 white, 3 grey), depth], in screen pixels
+  const fill = (arr, pool, slots, R_) => { const n = slots.length; if (!n) return; for (let k = 0; k < pool.length; k++){ const on = k < n, t = slots[on ? (n > pool.length ? Math.floor(k * n / pool.length) : k) : Math.floor(R_() * n)], i = pool[k] * 8; arr[i] = t[0] - W / 2; arr[i + 1] = H / 2 - t[1]; arr[i + 2] = t[2]; arr[i + 3] = -t[3]; arr[i + 4] = on ? t[4] : 0; arr[i + 5] = t[5]; arr[i + 6] = t[6]; arr[i + 7] = t[7] || 0; } };
+  // draw a shape off screen and cut it into rows of reads
+  const cut = (w, h, paint, row, seg, R_) => { const k = 2, c = document.createElement('canvas'); c.width = Math.ceil(w * k); c.height = Math.ceil(h * k); const x = c.getContext('2d', { willReadFrequently: true }); x.scale(k, k); paint(x); const d = x.getImageData(0, 0, c.width, c.height).data, out = [];
+    for (let y = row / 2; y < h; y += row){ const yy = Math.min(c.height - 1, Math.round(y * k)); let a = -1; for (let q = 0; q <= c.width; q++){ const on = q < c.width && d[(yy * c.width + q) * 4 + 3] > 90; if (on && a < 0) a = q; if (!on && a >= 0){ const L = (q - a) / k; let p = a / k; const e_ = q / k; while (e_ - p > .8){ const l = Math.min(e_ - p, seg * (.6 + R_() * .8)), mid = Math.round((p + l / 2) * k), v = d[(yy * c.width + Math.min(c.width - 1, mid)) * 4 + 3] / 255; out.push([p + l / 2, y, Math.max(1, l - 1), v, d[(yy * c.width + Math.min(c.width - 1, mid)) * 4]]); p += l; } a = -1; } } } return out; };
 
-function build(){
-  const R = mulberry(11);
-  const area = W * H;
-  NB = Math.round(clamp(area / 1e6 * 16000, 6000, 24000));   // background sea
-  NA = Math.round(clamp(area / 1e6 * 7500, 3000, 11000));    // actors
-  const slots = shuffle(microbeSlots(R), R);
-  const nSlot = Math.min(slots.length, Math.floor(NA * 0.72));
-  N = NB + NA;
-  // per-read properties
-  D = { z: new Float32Array(N), sx: new Float32Array(N), row: new Float32Array(N), sp: new Float32Array(N), len: new Float32Array(N),
-        r1: new Float32Array(N), d: new Float32Array(N), snp: new Int8Array(N), spos: new Float32Array(N), slot: new Int32Array(N).fill(-1), qc: new Uint8Array(N), fragOf: [] };
-  for (let i = 0; i < N; i++){
-    const actor = i >= NB;
-    D.z[i] = actor ? .45 + R() * .55 : R() * .8;
-    D.sx[i] = R(); D.row[i] = (Math.floor(R() * 170) + .5) / 170;
-    D.sp[i] = 10 + D.z[i] * 46 + R() * 6;
-    D.len[i] = (5 + R() * 15) * (.55 + D.z[i] * .7);
-    D.r1[i] = R(); D.d[i] = R();
-    D.snp[i] = R() < (actor ? .13 : .05) ? Math.floor(R() * 4) : -1; D.spos[i] = .15 + R() * .7;
-    if (actor){
-      const k = i - NB;
-      if (k < nSlot) D.slot[i] = k;
-      // 0 clean, 1 adapter read-through, 4 low-quality 3' end (trimmed, kept), 2 too short after trimming (removed), 3 human
-      const q = R(); D.qc[i] = q < .28 ? 1 : q < .33 ? 2 : q < .42 ? 4 : q < .52 ? 3 : 0;
-      if (D.qc[i] === 1 || D.qc[i] === 4) D.fragOf.push(i);
-    }
-  }
-  D.slots = slots;
-  buildGenome(mulberry(23));
-  buildBreadth(mulberry(29));
-  buildTree(mulberry(31));
-  buildTiles(mulberry(37));
-  buildValidation(mulberry(53));
-  buildText(mulberry(41));
-  buildEpi(mulberry(43));
-  buildEggs(mulberry(61));
-  NF = D.fragOf.length;
-  inst = new Float32Array((N + NF) * STRIDE);
-  cur = { x: new Float32Array(N), y: new Float32Array(N), al: new Float32Array(N), init: false };
-  gate = { x: box.x + box.w * .42 };
-  kBox = clamp(box.w * box.h / NA / 96, .35, 1);
-}
+  // opening: the eight pathogens
+  { const R_ = rng(11), arr = blank(), U_ = Math.min(SO.w * .3, SO.h * .27), pos = { [SARS]: [.15, .15], [FLU]: [.52, .13], [MEAS]: [.87, .17], [MPOX]: [.15, .5], [CPO]: [.5, .47], [MRSA]: [.87, .52], [CDIF]: [.24, .83], [TB]: [.75, .84] };
+    const cap_ = (x, cx, cy, l, w, a) => { x.save(); x.translate(cx, cy); x.rotate(a); x.beginPath(); x.roundRect(-l / 2, -w / 2, l, w, w / 2); x.fill(); x.stroke(); x.restore(); }, ball = (x, cx, cy, q) => { x.beginPath(); x.arc(cx, cy, q, 0, TAU); x.fill(); x.stroke(); };
+    const spikes = (x, n, q, l, tip, w) => { x.lineWidth = w; for (let k = 0; k < n; k++){ const a = k / n * TAU; x.beginPath(); x.moveTo(.5 + Math.cos(a) * q, .5 + Math.sin(a) * q); x.lineTo(.5 + Math.cos(a) * (q + l), .5 + Math.sin(a) * (q + l)); x.stroke(); if (tip){ x.save(); x.fillStyle = '#fff'; x.beginPath(); x.arc(.5 + Math.cos(a) * (q + l), .5 + Math.sin(a) * (q + l), tip, 0, TAU); x.fill(); x.restore(); } } };
+    const draw_ = {
+      [SARS]: x => { spikes(x, 15, .28, .13, .045, .022); x.lineWidth = .02; ball(x, .5, .5, .28); }, [FLU]: x => { spikes(x, 30, .29, .085, .016, .013); x.lineWidth = .022; ball(x, .5, .5, .29); },
+      [MEAS]: x => { spikes(x, 40, .33, .06, 0, .011); x.lineWidth = .02; x.beginPath(); for (let k = 0; k <= 60; k++){ const a = k / 60 * TAU, q = .33 + .022 * Math.sin(a * 3 + 1) + .014 * Math.sin(a * 5); x.lineTo(.5 + Math.cos(a) * q, .5 + Math.sin(a) * q); } x.fill(); x.stroke(); },
+      [MPOX]: x => { x.save(); x.translate(.5, .5); x.rotate(.14); x.beginPath(); x.roundRect(-.37, -.26, .74, .52, .12); x.fill(); x.stroke(); x.globalCompositeOperation = 'destination-out'; x.strokeStyle = '#000'; x.lineWidth = .024; for (let q = -5; q < 6; q++){ x.beginPath(); for (let v = 0; v <= 20; v++) x.lineTo(-.33 + v / 20 * .66, q * .085 + Math.sin(v * .9 + q) * .024 + (v / 20 - .5) * .12); x.stroke(); } x.restore(); },
+      [CPO]: x => { cap_(x, .44, .6, .8, .32, -.2); x.lineWidth = .035; x.beginPath(); x.arc(.84, .2, .1, 0, TAU); x.stroke(); }, [MRSA]: x => [[.36, .24], [.6, .22], [.24, .46], [.48, .44], [.73, .42], [.36, .67], [.61, .65], [.84, .62], [.5, .87]].forEach(c => { x.save(); x.globalCompositeOperation = 'destination-out'; x.fillStyle = '#000'; x.beginPath(); x.arc(c[0], c[1], .135, 0, TAU); x.fill(); x.restore(); ball(x, c[0], c[1], .1); }),
+      [CDIF]: x => { cap_(x, .42, .49, .74, .17, .06); x.save(); x.globalCompositeOperation = 'destination-out'; x.fillStyle = '#000'; x.beginPath(); x.arc(.81, .52, .165, 0, TAU); x.fill(); x.restore(); ball(x, .81, .52, .13); }, [TB]: x => [[.22, .4, .5], [.5, .2, -.6], [.76, .34, .65], [.42, .66, -.25], [.8, .62, -.1], [.62, .88, .35]].forEach(c => cap_(x, c[0], c[1], .25, .092, c[2])) };
+    const b = scene(0, 'open', 4.2, { flat: 0, cw: phone ? 1.5 : 1.9 });
+    for (let o = 0; o < 8; o++){ const c = [SO.x + pos[o][0] * SO.w, SO.y + 8 + pos[o][1] * (SO.h - 26)], sl = cut(U_, U_, x => { x.scale(U_, U_); x.fillStyle = 'rgba(255,255,255,.5)'; x.strokeStyle = '#fff'; x.lineWidth = .02; draw_[o](x); }, phone ? 2.3 : 3, phone ? 8 : 11, R_).map(q => [c[0] - U_ / 2 + q[0], c[1] - U_ / 2 + q[1], q[2], 0, q[3] * .95, 0, 0, (R_() - .5) * 26]);
+      fill(arr, pools[o], sl, R_); const low = Math.max(...sl.map(q => q[1])); OPEN[o] = { x: c[0], y: c[1], low, r: U_ * .52 }; lab(b, `<b style="color:${COL[o]}">${ORG[o].n}</b>`, 'mid sm', { x: c[0], y: low + (phone ? 5 : 9), ax: -.5, free: 1 }); }
+    st.open = arr; }
 
-// ---------- genome stage: TB mapped to a circular reference, influenza's eight segments ----------
-let G, T;
-const FLU = [['PB2',2341],['PB1',2341],['PA',2233],['HA',1778],['NP',1565],['NA',1413],['M',1027],['NS',890]];
-function buildGenome(R){
-  const F = () => new Float32Array(N);
-  Object.assign(D, { gth: F(), gr: F(), gx: F(), gy: F(), gl: F(), gm: new Uint8Array(N), gsn: new Int8Array(N).fill(-1), gsp: F(), gh: new Uint8Array(N) });
-  const act = []; for (let i = NB; i < N; i++) if (keep(i)) act.push(i);
-  shuffle(act, R);
-  const cx = box.x + box.w * (mobile ? .5 : .46), cy = box.y + box.h * .5, zone = Math.min(box.w * (mobile ? 1 : .8), box.h);
-  const nRing = act.length, R0 = zone * (mobile ? .2 : .22);
-  const bins = Math.max(40, Math.floor(TAU * R0 / 10)), mean = nRing / bins;
-  const step = Math.min(1.6, Math.max(.45, (zone * .46 - R0 - 4) / (mean * 1.4)));
-  const cnt = new Int16Array(bins);
-  // H37Rv coordinates as a fraction of 4,411,532 bp: rpoB ~0.76 Mb, katG ~2.15 Mb, others are lineage-defining SNPs
-  // H37Rv (NC_000962.3, 4,411,532 bp). rpoB S450L 761155 C>T; katG S315T 2155168 C>G (minus-strand gene, c.944G>C);
-  // gyrA D94G 7582 A>G at 31% of reads (minority variant). The unlabelled columns are fixed SNPs placed for illustration.
-  const GL = 4411532, VAR = [
-    { p: 761155, ref: 'C', alt: 'T', b: 3, lab: 'rpoB S450L', drug: 'rifampicin', af: 1 },
-    { p: 2155168, ref: 'C', alt: 'G', b: 2, lab: 'katG S315T', drug: 'isoniazid', af: 1 },
-    { p: 7582, ref: 'A', alt: 'G', b: 2, lab: 'gyrA D94G', drug: 'fluoroquinolone', af: .31, minor: true },
-    { p: 220540, ref: 'G', alt: 'C', b: 1, af: 1 }, { p: 1367720, ref: 'A', alt: 'G', b: 2, af: 1 }, { p: 2779310, ref: 'T', alt: 'C', b: 1, af: 1 },
-    { p: 3572890, ref: 'G', alt: 'T', b: 3, af: 1 }, { p: 3970050, ref: 'C', alt: 'A', b: 0, af: 1 }];
-  VAR.forEach(v => v.f = v.p / GL);
-  D.gv = new Int8Array(N).fill(-1); D.gerr = new Uint8Array(N);
-  let maxR = R0;
-  for (let k = 0; k < nRing; k++){
-    const i = act[k];
-    let b; do { b = Math.floor(R() * bins); } while (R() > .72 + .28 * Math.sin(b / bins * TAU * 3 + 1));
-    const layer = cnt[b]++, th = (b + .5 + (R() - .5) * .7) / bins * TAU - Math.PI / 2, r = R0 + 4 + layer * step, len = 7 + R() * 11;
-    D.gm[i] = 0; D.gth[i] = th; D.gr[i] = r; D.gl[i] = len; maxR = Math.max(maxR, r);
-    const half = len / 2 / r;
-    let hit = false;
-    for (let n = 0; n < VAR.length; n++){
-      const v = VAR[n], d = wrapA(v.f * TAU - Math.PI / 2 - th);
-      if (Math.abs(d) < half){
-        hit = true; D.gv[i] = n;
-        if (R() < v.af){ D.gsn[i] = v.b; D.gsp[i] = .5 + d / (2 * half); }
-        if (v.lab) D.gh[i] = v.minor ? 2 : 1;
-        break;
-      }
-    }
-    if (!hit && R() < .028){ D.gsn[i] = Math.floor(R() * 4); D.gsp[i] = .1 + R() * .8; D.gerr[i] = 1; }   // sparse sequencing errors
-  }
-  const radii = act.map(i => D.gr[i]).sort((a, b) => a - b), rOut = radii[Math.floor(radii.length * .93)] || maxR;
-  G = { cx, cy, R0, maxR, rOut, VAR, GL };
-}
+  // the shared stream: reads, quality control, workflows
+  { const b = beat(1, gallery(0, 0), 0, 3); BEATS[b].fl = [1, 0, 0]; }
+  { const b = beat(2, gallery(0, 0), 0, 5), xg = W / 2 + ((phone ? -W * .52 : S.x - W / 2) + W * .53) / 2; Object.assign(BEATS[b], { fl: [0, 1, 0], flat: 1 });
+    const y0 = SG.y + SG.h * .06 - 4, y1 = SG.y + SG.h * .94 + 4;
+    BEATS[b].draw = (c, a) => { c.globalAlpha = a; const g = c.createLinearGradient(xg - 26, 0, xg + 26, 0); g.addColorStop(0, 'rgba(232,238,240,0)'); g.addColorStop(.5, 'rgba(232,238,240,.22)'); g.addColorStop(1, 'rgba(232,238,240,0)'); c.fillStyle = g; c.fillRect(xg - 26, y0, 52, y1 - y0); c.strokeStyle = '#E8EEF0'; c.lineWidth = 1.5; c.setLineDash([5, 5]); c.beginPath(); c.moveTo(xg, y0); c.lineTo(xg, y1); c.stroke(); c.setLineDash([]); };
+    const ty = SG.y - (phone ? 6 : 14); lab(b, '<b>Raw</b>', 'sm', { x: phone ? SG.x : SG.x + 4, y: ty, free: 1 }); lab(b, '<b>QC</b>', 'mid sm', { x: xg, y: ty, ax: -.5, free: 1 }); lab(b, '<b>Clean</b>', 'sm', { x: SG.x + SG.w, y: ty, ax: -1, free: 1 });
+    lab(b, `<span><i style="color:#FF7A6B;font-style:normal">Red tips</i>: adapters${phone ? '' : ' to trim'}</span>`, 'sm', { x: SG.x, y: y1 + 2, free: 1 }); lab(b, `<span>Grey, falling: removed</span>`, 'sm', { x: SG.x + SG.w, y: y1 + 2, ax: -1, free: 1 }); }
+  { const b = beat(3, gallery(0, 0), 0, 6), rowH = SG.h / 3, x0 = phone ? SG.x : SG.x + 20, bw = phone ? SG.w * .27 : SG.w * .2, hh = phone ? Math.min(24, rowH * .17) : Math.min(38, rowH * .19), head = phone ? 40 : 46, xs = [0, 1, 2].map(k => phone ? SG.x + SG.w * (.1 + k * .315) : SG.x + SG.w * (.27 + k * .245));
+    const RT = [['Tiled amplicons', [SARS, MEAS, MPOX], ['Map', 'Trim primers', 'Consensus']], ['Reference mapping', [FLU, TB], ['Map', 'Call variants', 'Consensus']], ['De novo assembly', [CPO, MRSA, CDIF], ['Assemble', 'Polish', 'Annotate']]], cy = [0, 1, 2].map(k => SG.y + k * rowH + head + 20 + hh + (rowH - head - 20 - hh * 2) * .3);
+    route = { y: cy.map(q => H / 2 - q), h: hh }; Object.assign(BEATS[b], { fl: [0, 0, 1], flat: 1 });
+    RT.forEach(([t, os, ps], k) => { lab(b, `<b>${t}</b><span>${os.map(o => `<i style="font-style:${o === CDIF || o === TB ? 'italic' : 'normal'};color:${COL[o]}">${ORG[o].n.replace(/<\/?em>/g, '')}</i>`).join(' &nbsp;')}</span>`, '', { x: phone ? SG.x : xs[0], y: SG.y + k * rowH, free: 1 }); ps.forEach((q, j) => lab(b, `<span>${q}</span>`, 'mid sm', { x: xs[j] + bw / 2, y: cy[k] - hh - 21, ax: -.5, free: 1 })); });
+    BEATS[b].draw = (c, a) => { cy.forEach((y, k) => xs.forEach((x, j) => { const p_ = clamp(a * 3 - j * .7); c.globalAlpha = p_; c.fillStyle = 'rgba(143,169,181,.07)'; c.strokeStyle = 'rgba(185,202,210,.75)'; c.lineWidth = 1.2; c.beginPath(); c.roundRect(x, y - hh, bw, hh * 2, 8); c.fill(); c.stroke(); if (j < 2){ const e0 = x + bw + 5, e1 = xs[j + 1] - 5; if (e1 - e0 > 9){ c.beginPath(); c.moveTo(e1 - 5, y - 5); c.lineTo(e1, y); c.lineTo(e1 - 5, y + 5); c.stroke(); } } })); }; }
 
-// ---------- breadth: other pathogens, other routes to a genome ----------
-let BR;
-function buildBreadth(R){
-  const F = () => new Float32Array(N);
-  Object.assign(D, { bx: F(), by: F(), ba: F(), bl: F(), bk: new Int8Array(N), bsn: new Int8Array(N).fill(-1), bsp: F() });
-  const act = []; for (let i = NB; i < N; i++) if (keep(i)) act.push(i);
-  shuffle(act, R);
-  const nC = Math.floor(act.length * .44), nS = Math.floor(act.length * .32), nF = act.length - nC - nS;
-  // CPO: de novo assembly closes a chromosome; a plasmid carries blaKPC-2
-  const topH = box.h * (mobile ? .5 : .56), zone = Math.min(box.w * (mobile ? .55 : .5), topH);
-  const ccx = box.x + box.w * (mobile ? .26 : .2), ccy = box.y + topH * .52, R0 = zone * .25;
-  const pcx = box.x + box.w * (mobile ? .55 : .43), pcy = box.y + topH * .2, pr = zone * .07;
-  const nLong = Math.floor(nC * .1), nP = Math.floor((nC - nLong) * .14), nChr = nC - nLong - nP;
-  const binsC = Math.max(30, Math.floor(TAU * R0 / 11)), stC = Math.min(1.8, Math.max(.5, (zone * .45 - R0) / (nChr / binsC * 1.3))), cC = new Int16Array(binsC);
-  const binsP = Math.max(16, Math.floor(TAU * pr / 8)), stP = Math.min(1.4, Math.max(.4, pr * 1.1 / (nP / binsP * 1.3))), cP = new Int16Array(binsP);
-  const KPC0 = -Math.PI * .75, KPC1 = -Math.PI * .45;
-  let pOut = pr;
-  // long reads (nanopore) drawn as continuous arcs just inside the chromosome, and spanning the whole plasmid
-  const LR = [];
-  for (let j = 0; j < 9; j++) LR.push({ c: 0, r: R0 - 6 - (j % 3) * 3.2, a0: j * .73 + R() * .3, sp: 1.2 + R() * 1.1 });
-  LR.push({ c: 1, r: pr - 5, a0: .2, sp: TAU * 1.02 }, { c: 1, r: pr - 8, a0: 2.4, sp: TAU * .9 });
-  const lrSegs = [];
-  LR.forEach((L, n) => { const segL = 6, cnt = Math.ceil(L.sp * L.r / segL); for (let q = 0; q < cnt; q++){ const a = L.a0 + (q + .5) / cnt * L.sp; lrSegs.push([L.c, a, L.r, L.sp * L.r / cnt * .92]); } });
-  for (let k = 0; k < nLong; k++){
-    const i = act[nC - 1 - k], sg = lrSegs[k];
-    if (!sg){ D.bk[i] = 0; continue; }
-    const c0x = sg[0] ? pcx : ccx, c0y = sg[0] ? pcy : ccy;
-    D.bx[i] = c0x + Math.cos(sg[1]) * sg[2]; D.by[i] = c0y + Math.sin(sg[1]) * sg[2]; D.ba[i] = sg[1] + Math.PI / 2; D.bl[i] = sg[3]; D.bk[i] = sg[0] ? 8 : 7;
-  }
-  for (let k = 0; k < nC - nLong; k++){
-    const i = act[k], pl = k < nP, bins = pl ? binsP : binsC, b = Math.floor(R() * bins), layer = (pl ? cP : cC)[b]++;
-    const th = (b + .5 + (R() - .5) * .6) / bins * TAU - Math.PI, r = (pl ? pr : R0) + 3 + layer * (pl ? stP : stC);
-    const c0x = pl ? pcx : ccx, c0y = pl ? pcy : ccy;
-    D.bx[i] = c0x + Math.cos(th) * r; D.by[i] = c0y + Math.sin(th) * r; D.ba[i] = th + Math.PI / 2;
-    D.bl[i] = Math.min(pl ? 7 : 12, TAU * r / bins * .85); D.bk[i] = pl ? (th > KPC0 && th < KPC1 ? 3 : 2) : 1;
-    if (pl) pOut = Math.max(pOut, r);
-  }
-  // SARS-CoV-2: paired reads on tiled amplicons, primer pool 1 above the reference and pool 2 below; one tile drops out
-  const ax0 = box.x + box.w * .03, ax1 = box.x + box.w * .97, yref = box.y + box.h * (mobile ? .86 : .84);
-  // 98 tiled ~400 bp amplicons across 29,903 bp, alternating primer pools; amplicon 15 drops out (a primer-site mismatch, as reported for C4321T)
-  const nA = 98, ovl = .22, uw = (ax1 - ax0) / (nA + ovl), drop = 14;
-  const wts = Array.from({ length: nA }, (_, j) => j === drop ? 0 : .55 + R() * .9), wsum = wts.reduce((a, b) => a + b, 0), dep = new Int16Array(nA);
-  const asg = [];
-  for (let k = nC; k < nC + nS; k++){ let q = R() * wsum, j = 0; while (q > wts[j] && j < nA - 1){ q -= wts[j]; j++; } asg.push([act[k], j, dep[j]++]); }
-  let maxD = 1; dep.forEach(d => maxD = Math.max(maxD, d));
-  const prow = Math.ceil(maxD / 2), ast = Math.min(2.6, box.h * (mobile ? .09 : .1) / prow);
-  // C241T, C3037T, C14408T (nsp12 P323L), C22995A (S T478K), A23063T (S N501Y), A23403G (S D614G), C23604A (S P681H)
-  const SM = [[241, 'C', 'T', '5′ UTR'], [3037, 'C', 'T', 'nsp3 F106F'], [14408, 'C', 'T', 'nsp12 P323L'], [22995, 'C', 'A', 'S T478K'], [23063, 'A', 'T', 'S N501Y'], [23403, 'A', 'G', 'S D614G'], [23604, 'C', 'A', 'S P681H']];
-  const muts = SM.map(m => m[0] / 29903);
-  D.bv = new Int8Array(N).fill(-1);
-  asg.forEach(([i, j, layer]) => {
-    const a0 = ax0 + j * uw + 1, a1 = ax0 + (j + 1 + ovl) * uw - 1, w = a1 - a0, len = w * (.38 + R() * .14);
-    const s0 = layer % 2 ? a1 - len : a0, row = Math.floor(layer / 2);
-    D.bx[i] = s0 + len / 2; D.bl[i] = len; D.ba[i] = 0; D.bk[i] = 4;
-    D.by[i] = yref + (j % 2 ? 1 : -1) * (5 + row * ast);
-    muts.forEach((m, n) => { const mx_ = ax0 + m * (ax1 - ax0); if (mx_ > s0 && mx_ < s0 + len){ D.bsn[i] = 'ACGT'.indexOf(SM[n][2]); D.bsp[i] = (mx_ - s0) / len; D.bv[i] = n; } });
-  });
-  // influenza A: each of the eight segments mapped separately
-  const fx0 = box.x + box.w * (mobile ? .72 : .62), fx1 = box.x + box.w * .99, fy0 = box.y + box.h * .06, fy1 = box.y + topH * (mobile ? .98 : .94);
-  const pitch = (fy1 - fy0) / 8, pxPerNt = (fx1 - fx0) / 2341;
-  const segs = FLU.map(([name, nt], k) => ({ name, x0: fx0, len: nt * pxPerNt, y: fy0 + (k + .8) * pitch, cnt: new Int16Array(Math.ceil(nt * pxPerNt / 6) + 1) }));
-  // PB2 E627K: codon 627 starts at nt 1906 of segment 1 (coding sequence from nt 28), GAG>AAG
-  const FVAR = [{ seg: 0, u: 1906 / 2341, b: 0, lab: 'PB2 E627K' }, { seg: 3, u: .55, b: 1 }, { seg: 5, u: .3, b: 0 }, { seg: 4, u: .42, b: 3 }];
-  const totalLen = segs.reduce((a, g) => a + g.len, 0), fstep = Math.min(1.2, Math.max(.5, pitch * .6 / Math.max(1, nF * 8 / totalLen)));
-  for (let k = nC + nS; k < act.length; k++){
-    const i = act[k];
-    let pick = R() * totalLen, sg = 0; while (pick > segs[sg].len && sg < 7){ pick -= segs[sg].len; sg++; }
-    const g = segs[sg], len = 4 + R() * 6, x = g.x0 + len / 2 + R() * Math.max(1, g.len - len), bi = Math.floor((x - g.x0) / 6), layer = g.cnt[bi]++;
-    D.bx[i] = x; D.by[i] = g.y - 3 - layer * fstep; D.bl[i] = len; D.ba[i] = 0; D.bk[i] = sg === 3 || sg === 5 ? 6 : 5;
-    for (const v of FVAR){ if (v.seg !== sg) continue; const vx = g.x0 + v.u * g.len, d = vx - x; if (Math.abs(d) < len / 2){ D.bsn[i] = v.b; D.bsp[i] = .5 + d / len; } }
-  }
-  BR = { SM, ccx, ccy, R0, pcx, pcy, pr, pOut, KPC0, KPC1, ax0, ax1, yref, uw, nA, ovl, h: prow * ast + 5, g0: ax0 + (drop + ovl) * uw, g1: ax0 + (drop + 1) * uw, segs, FVAR, topH, zone };
-}
+  // compute: one tile per sample, all running at once
+  { const R_ = rng(31), arr = blank(), nx = phone ? 6 : 10, ny = phone ? 7 : 6, foot = 26, tw = SG.w / nx, th = (SG.h - foot) / ny, g = phone ? 5 : 8, tiles = [], by = Array.from({ length: 8 }, () => []);
+    for (let k = 0; k < nx * ny; k++) tiles.push({ o: k % 8, p: .02 + R_() * .72, x: 0, y: 0 }); for (let k = tiles.length - 1; k > 0; k--){ const j = Math.floor(R_() * (k + 1)); [tiles[k], tiles[j]] = [tiles[j], tiles[k]]; }
+    tiles.forEach((t, k) => { t.x = SG.x + (k % nx) * tw + g / 2; t.y = SG.y + Math.floor(k / nx) * th + g / 2; t.w = tw - g; t.h = th - g; const pitch = phone ? 5 : 6.5; for (let y = t.y + 8; y < t.y + t.h - 9; y += pitch){ let x = t.x + 6; while (x < t.x + t.w - 9){ const l = Math.min(t.x + t.w - 6 - x, 5 + R_() * 14); if (R_() < .84) by[t.o].push([x + l / 2, y, l, 0, .85, t.p, 0, 0]); x += l + 3; } } });
+    by.forEach((q, o) => fill(arr, pools[o], q, R_)); st.grid = arr;
+    const b = scene(4, 'grid', 5.2, { lo: .2, cw: phone ? 1.2 : 1.6, prog: 5 });
+    BEATS[b].draw = (c, a, pr) => { tiles.forEach(t => { const q = clamp((pr - t.p) / .22); c.globalAlpha = a; c.lineWidth = 1; c.strokeStyle = q >= 1 ? 'rgba(185,202,210,.6)' : 'rgba(75,95,150,.6)'; c.strokeRect(t.x + .5, t.y + .5, t.w - 1, t.h - 1); if (q > 0){ c.fillStyle = q >= 1 ? COL[t.o] : '#B9CAD2'; c.fillRect(t.x, t.y + t.h - 3, t.w * q, 3); } }); };
+    lab(b, '<span>One tile, one sample. A full bar means the job is done.</span>', 'sm', { x: SG.x, y: SG.y + SG.h - 20, free: 1 }); }
 
-// ---------- tree stage: reads laid end to end along the branches ----------
-function buildTree(R){
-  const F = () => new Float32Array(N);
-  Object.assign(D, { tx: F(), ty: F(), ta: F(), tl: F(), tal: F(), tc: new Uint8Array(N), tsn: new Int8Array(N).fill(-1), tsp: F() });
-  const gen = (n, tight) => n === 1 ? { len: tight ? .02 + R() * .05 : .25 + R() * .8 }
-    : (k => ({ len: tight ? .015 + R() * .03 : .2 + R() * .7, ch: [gen(k, tight), gen(n - k, tight)] }))(1 + Math.floor(R() * (n - 1)));
-  const cl = gen(5, true); cl.len = .5; cl.cluster = true;
-  const root = { len: 0, ch: [gen(7), { len: .45, ch: [gen(5), { len: .35, ch: [cl, gen(4)] }] }] };
-  const tips = []; let maxD = 0;
-  (function depth(n, d, inC){ n.d = d + n.len; n.inC = inC || !!n.cluster; maxD = Math.max(maxD, n.d); if (n.ch) n.ch.forEach(c => depth(c, n.d, n.inC)); else tips.push(n); })(root, 0, false);
-  const x0 = box.x + box.w * .03, xs = box.w * .8 / maxD, y0 = box.y + box.h * .05, ys = box.h * .9 / (tips.length - 1);
-  let ti = 0;
-  (function place(n){ n.x = x0 + n.d * xs; if (n.ch){ n.ch.forEach(place); n.y = (n.ch[0].y + n.ch[n.ch.length - 1].y) / 2; } else n.y = y0 + ys * ti++; })(root);
-  const segsT = [];
-  (function walk(n, p){
-    if (p) segsT.push({ x0: p.x, y0: n.y, x1: n.x, y1: n.y, c: n.inC });
-    if (n.ch){ segsT.push({ x0: n.x, y0: n.ch[0].y, x1: n.x, y1: n.ch[n.ch.length - 1].y, c: n.inC && !n.cluster ? true : n.inC }); n.ch.forEach(c => walk(c, n)); }
-  })(root, null);
-  const slots = [];
-  segsT.forEach(sg => {
-    const dx = sg.x1 - sg.x0, dy = sg.y1 - sg.y0, L = Math.hypot(dx, dy), a = Math.atan2(dy, dx);
-    let p = 0;
-    while (p < L - 2){
-      const l = Math.min(L - p, 5 + R() * 5);
-      const m = (p + l / 2) / L;
-      slots.push([sg.x0 + dx * m, sg.y0 + dy * m, a, Math.max(1.5, l - 1.4), sg.c ? 1 : 0, dy === 0]);
-      p += l;
-    }
-  });
-  const act = []; for (let i = NB; i < N; i++) if (keep(i)) act.push(i);
-  shuffle(act, R);
-  const OFF = [0, -1.3, 1.3, -2.6, 2.6, -3.9, 3.9, -5.2, 5.2], ALP = [.95, .6, .6, .38, .38, .22, .22, .12, .12];
-  act.forEach((i, k) => {
-    const sl = slots[k % slots.length], layer = Math.floor(k / slots.length);
-    const off = OFF[Math.min(layer, 8)] + (layer > 8 ? (R() - .5) * 12 : 0);
-    const nx = -Math.sin(sl[2]), ny = Math.cos(sl[2]);
-    D.tx[i] = sl[0] + nx * off; D.ty[i] = sl[1] + ny * off; D.ta[i] = sl[2]; D.tl[i] = sl[3];
-    D.tal[i] = layer > 8 ? .05 : ALP[layer]; D.tc[i] = sl[4];
-    if (layer === 0 && sl[5] && R() < (sl[4] ? .05 : .22)){ D.tsn[i] = Math.floor(R() * 4); D.tsp[i] = .5; }
-  });
-  T = { tips, cl, sample: tips.find(n => n.inC), x0, y0, ys, root };
-}
+  // validation: eight reference samples, run again and again against the expected answer
+  { const R_ = rng(41), arr = blank(), lw = phone ? 70 : 92, tk = phone ? 22 : 40, rowsN = 6, foot = phone ? 62 : 70, x0 = SG.x + lw, w8 = (SG.w - lw - tk) / 8, rh = (SG.h - foot - 26) / rowsN, y0 = SG.y + 26 + rh * .5, by = Array.from({ length: 8 }, () => []), marks = [];
+    for (let o = 0; o < 8; o++){ const m = Array.from({ length: phone ? 2 : 3 }, (_, k) => (k + .25 + R_() * .5) / (phone ? 2 : 3)); marks.push(m); const a0 = x0 + o * w8 + 3, L = w8 - 6; for (let k = 0; k < rowsN; k++){ const y = y0 + k * rh, ph = k ? .04 + (k - 1) * .13 : 0; for (let q = 0; q < 5; q++) for (let x = a0; x < a0 + L - 1;){ const l = Math.min(a0 + L - x, 6 + R_() * 9); by[o].push([x + l / 2, y + (q - 2) * (phone ? 1.7 : 2.2), l, 0, .5, ph, 0, 0]); x += l; } m.forEach(f => { for (let q = 0; q < 6; q++) by[o].push([a0 + f * L, y, phone ? 11 : 15, Math.PI / 2, 1, ph, 2, 0]); }); } }
+    by.forEach((q, o) => fill(arr, pools[o], q, R_)); st.valid = arr;
+    const b = scene(5, 'valid', 5.8, { cw: phone ? 1.4 : 1.8, prog: 4.4 });
+    for (let k = 0; k < rowsN; k++) lab(b, k ? `<span>Run ${k}</span>` : '<b>Expected</b>', 'sm', { x: SG.x, y: y0 + k * rh, ay: -.5, free: 1 });
+    lab(b, '<span>Eight reference samples, one per pathogen</span>', 'sm', { x: x0, y: SG.y - 2, free: 1 });
+    ['Accuracy', 'Repeatability', 'Reproducibility'].forEach((t, k) => lab(b, `<b>${t}</b>`, 'sm', { x: SG.x + (phone ? [0, .29, .62][k] : [.1, .4, .7][k]) * SG.w + 20, y: SG.y + SG.h - (phone ? 34 : 40), free: 1 }));
+    const tick = (c, x, y, q) => { c.beginPath(); c.moveTo(x, y); c.lineTo(x + 4, y + 4); c.lineTo(x + 11, y - 6); c.stroke(); };
+    BEATS[b].draw = (c, a, pr) => { c.lineWidth = 1; c.setLineDash([2, 5]); c.strokeStyle = '#8FA9B5'; marks.forEach((m, o) => m.forEach(f => { const x = x0 + o * w8 + 3 + f * (w8 - 6), e = y0 + rh * Math.max(0, Math.min(5, (pr - .04) / .13)); c.globalAlpha = a * .7; c.beginPath(); c.moveTo(x, y0 + 9); c.lineTo(x, e); c.stroke(); })); c.setLineDash([]); c.strokeStyle = '#7EDC8A'; c.lineWidth = 2; for (let k = 1; k < rowsN; k++){ c.globalAlpha = a * clamp((pr - .1 - (k - 1) * .13) / .06); tick(c, SG.x + SG.w - 14, y0 + k * rh); } [0, 1, 2].forEach(k => { c.globalAlpha = a * clamp((pr - .74 - k * .08) / .06); tick(c, SG.x + (phone ? [0, .29, .62][k] : [.1, .4, .7][k]) * SG.w + 2, SG.y + SG.h - (phone ? 24 : 29)); }); }; }
 
-// ---------- compute stage: a grid of pipeline runs ----------
-let TL, TX, EP;
-function buildTiles(R){
-  const reg = mobile ? { x: box.x, y: box.y, w: box.w, h: box.h } : { x: W * .37, y: H * .12, w: W * .6, h: H * .74 };
-  const cols = mobile ? 6 : 11, rows = mobile ? 7 : 7, gap = mobile ? 5 : 7;
-  const tw = (reg.w - gap * (cols - 1)) / cols, th = (reg.h - gap * (rows - 1)) / rows;
-  const nT = cols * rows, sampleTile = Math.floor(rows / 2) * cols + Math.floor(cols * .45);
-  D.tile = new Int16Array(N); D.trow = new Float32Array(N);
-  for (let i = 0; i < NB; i++){ D.tile[i] = Math.floor(R() * nT); D.trow[i] = (Math.floor(R() * 14) + .5) / 14; }
-  const phase = Array.from({ length: nT }, () => R());
-  const sc = Math.min(tw / box.w, th / box.h) * .9;
-  TL = { reg, cols, rows, gap, tw, th, nT, sampleTile, phase, sc };
-}
-function tileRect(n){ const c = n % TL.cols, r = Math.floor(n / TL.cols); return [TL.reg.x + c * (TL.tw + TL.gap), TL.reg.y + r * (TL.th + TL.gap)]; }
-function tileStatus(n, t){ if (n === TL.sampleTile) return 2; const v = (t / 7 + TL.phase[n]) % 1; return v < .14 ? 0 : v < .72 ? 1 : 2; }
+  for (let p = 0; p < pages; p++) galLabs(beat(6, gallery(p, 0), 1, phone ? 2.6 : 4.5, 'gen'), p);
+  for (let p = pages - 1; p >= 0; p--) galLabs(beat(7, gallery(p, 1), 1, phone ? 2.8 : 5, 'typ'), p);
+  // M. tuberculosis
+  { const L = []; L[TB] = TF({ x: C[0], y: C[1] - (phone ? 8 : 6), s: rad, rx: -.42, ry: phone ? 0 : -.12, al: .42, hl: 1, wd: phone ? 1.25 : 1.7, sn: .45, bo: 1.2, ds: .3 });
+    const b = beat(8, away(L, 0), 1, 5);
+    lab(b, '<b>Lineage 4</b><span>4.4 Mb</span>', 'big', { org: TB, at: 'o', ax: -.5, ay: -.5 });
+    const x0 = S.x, x1 = S.x + S.w, y0 = S.y, y1 = S.y + S.h;
+    lab(b, '<b><em>gyrA</em> D94G</b><span>31% of reads</span>', 'sig', { org: TB, at: 'gyrA', x: x0, y: y0, ex: 1 });
+    lab(b, '<b><em>rpoB</em> S450L</b><span>rifampicin</span>', 'sig', { org: TB, at: 'rpoB', x: x1, y: y0, ax: -1, ex: .5, under: 1 });
+    lab(b, '<b><em>katG</em> S315T</b><span>isoniazid</span>', 'sig', { org: TB, at: 'katG', x: x1, y: y1 - 38, ax: -1, ex: 0 }); }
+  // carbapenemase producer
+  { const L = [], s = phone ? Math.min(S.w * .27, S.h * .24) : rad * .72, p = phone ? s * .5 : rad * .38;
+    L[CPO] = TF({ x: C[0] - S.w * (phone ? .15 : .17), y: C[1] - S.h * (phone ? .17 : .13), z: -60, s, rx: -.5, al: .4, hl: 1, wd: 1.3, sn: .5, ds: .25 });
+    L[PLAS] = TF({ x: C[0] + S.w * (phone ? .24 : .25), y: C[1] + S.h * (phone ? .2 : .19), z: 60, s: p, rx: -.35, ry: -.15, al: .5, hl: 1, wd: phone ? 1.4 : 1.9, bo: 1 });
+    const b = beat(9, away(L, 0), 1, 5);
+    lab(b, '<b>Chromosome</b>', '', { org: CPO, at: 'o', ax: -.5, ay: -.5 }); lab(b, '<b>Plasmid</b>', '', { org: PLAS, at: 'o', ax: -.5, ay: -.5 });
+    lab(b, '<b><em>bla</em>KPC-2</b><span>carbapenemase</span>', 'sig', { org: PLAS, at: 'kpc', ...(phone ? { x: S.x, y: S.y, ex: 1 } : { x: S.x + S.w, y: S.y, ax: -1, ex: .5, under: 1 }) });
+    lab(b, '<span>White: long reads</span>', '', { x: S.x, y: S.y + S.h - 20, free: 1 }); }
+  // influenza A
+  { const L = [], left = 42, s = phone ? (S.w - left - 14) / 2 : Math.min(S.w * .4, 430), sy = Math.min(phone ? 2.6 : 2.3, (S.h - 60) / (s * .82));
+    L[FLU] = TF({ x: C[0] + (phone ? left / 2 : 0), y: C[1] - 14, s, sy, rx: -.12, ry: phone ? 0 : -.16, al: .5, hl: 1, wd: phone ? 1.2 : 1.7, sn: 1, bo: .5 });
+    const b = beat(10, away(L, 0), 1, 5);
+    FLUSEG.forEach((g, k) => lab(b, `<b>${g[0]}</b>`, 'seg' + (k === 3 || k === 5 ? ' sig' : ''), { org: FLU, at: 's' + k, dx: -9, ax: -1, ay: -.6 }));
+    lab(b, `<b>H5</b><span>${phone ? '' : 'clade '}2.3.4.4b</span>`, 'sig', { org: FLU, at: 'e3', dx: 10, ay: -.6 });
+    lab(b, '<b>N1</b>', 'sig', { org: FLU, at: 'e5', dx: 10, ay: -.6 });
+    lab(b, '<b>E627K</b>', 'sig', { org: FLU, at: 'e627', dx: 0, dy: -8, ax: -.5, ay: -1 }); }
+  // the forest: eight trees in equal cells
+  { const cols = phone ? 2 : 4, rws = 8 / cols, cw = SG.w / cols, ch = SG.h / rws, top = phone ? 22 : 34, order = [SARS, MEAS, MPOX, FLU, CPO, MRSA, CDIF, TB], pos = [];
+    const forest = hl => { const t = []; order.forEach((o, k) => { const x = SG.x + (k % cols) * cw, y = SG.y + Math.floor(k / cols) * ch, s = cw / 2 - (phone ? 11 : 16), hh = (ch - top - (phone ? 12 : 34)) / 2, [wx, wy] = world(x + cw / 2, y + top + hh + 2); pos[o] = [x + cw / 2 - s, y];
+        t[o] = TF({ x: wx, y: wy, s, sy: hh / (s * .62), rx: 0, ry: 0, al: hl && o !== MRSA ? .2 : .5, hl: hl && o === MRSA ? 1 : 0, fr: .7, wd: 1.05, tp: phone ? 3.6 : 5, bo: 1 }); }); t[PLAS] = { ...t[CPO] }; return t; };
+    const names = b => order.forEach(o => { const el = lab(b, `<b style="color:${COL[o]}">${ORG[o].n}</b>`, '', {}); el.style.transform = `translate(${pos[o][0]}px,${pos[o][1]}px)`; });
+    const a = beat(11, forest(0), 1, 4); names(a); BEATS[a].move = 2.6;
+    const c = beat(11, forest(1), 1, 1.6); names(c); BEATS[c].move = 1.2;
+    const s = phone ? S.w * .4 : Math.min(S.w * .34, 330), hh = Math.min(S.h / 2 - 56, s * (phone ? .95 : .8)), T_ = forest(1).map((q, o) => TF({ ...q, x: q.x * 1.9 + (o % 2 ? 260 : -60), y: q.y * 2.1, z: o % 3 ? 520 : -900, al: 0 }));
+    T_[MRSA] = TF({ x: C[0] - (phone ? S.w * .08 : 20), y: C[1] + 10, s, sy: hh / (s * .6), rx: 0, ry: 0, al: .5, hl: 1, wd: phone ? 1.3 : 1.7, tp: phone ? 5 : 7, bo: 1, ds: .15 }); const tx = C[0] - (phone ? S.w * .08 : 20) + W / 2 - s;
+    const d = beat(12, T_, 1, 5.5), bar = 5 * 2 * s / DEEP[MRSA], by = Math.min(S.y + S.h - 26, H / 2 - C[1] - 10 + hh + 26); BEATS[d].bar = [tx, by, bar];
+    BEATS[d].bracket = phone ? 14 : 22; lab(d, `<b>Closely related</b><span>${phone ? '≤ ' : 'at most '}${DIST.within} SNPs apart</span>`, 'sig', { org: MRSA, at: 'clus', dx: phone ? 24 : 36, ay: -.5 });
+    lab(d, `<b style="color:${COL[MRSA]}">MRSA</b>`, '', { x: tx, y: H / 2 - C[1] - 10 - hh - (phone ? 30 : 40), free: 1 });
+    lab(d, '<span>5 SNPs</span>', '', { x: tx + bar + 10, y: by - 9, free: 1 });
+    [a, c, d].forEach(b => { BEATS[b].tree = 1; BEATS[b].flat = 1; }); }
+  // knowledge translation: the reads spell out the message
+  { const R_ = rng(51), arr = blank(), lines = phone ? ['These cases', 'are genomically', 'linked.'] : ['These cases are', 'genomically linked.'], probe = document.createElement('canvas').getContext('2d'); probe.font = '800 100px Archivo, sans-serif'; const fs = Math.min(phone ? 60 : 92, 100 * SG.w * .98 / Math.max(...lines.map(l => probe.measureText(l).width))), lh = fs * 1.08, hT = lh * lines.length + fs * .3, top = SG.y + (phone ? SG.h * .1 : SG.h * .2), who = [['Infection prevention', 'where to look'], ['Clinicians', 'what it means for care'], ['Public health', 'who else may be at risk']];
+    const sl = cut(SG.w, hT, x => { x.font = `800 ${fs}px Archivo, sans-serif`; x.textBaseline = 'alphabetic'; lines.forEach((l, k) => { const at = l.indexOf('linked'), y = fs * .9 + k * lh; x.fillStyle = '#fff'; if (at < 0) x.fillText(l, 0, y); else { x.fillText(l.slice(0, at), 0, y); x.fillStyle = '#00f'; x.fillText('linked.', x.measureText(l.slice(0, at)).width, y); } }); }, phone ? 2.6 : 3.5, phone ? 9 : 14, R_).map(q => [SG.x + q[0], top + q[1], q[2], 0, 1.5, 0, q[4] > 128 ? 2 : 1, 0]);
+    fill(arr, ALLREADS, sl, R_); st.msg = arr;
+    const b = scene(13, 'msg', 5.2, { cw: phone ? 2.1 : 2.9, prog: 2.4 }), y1 = top + hT + (phone ? 8 : 14), y2 = Math.min(SG.y + SG.h - (phone ? 62 : 60), y1 + (phone ? 70 : 96)), cw = SG.w / 3; lab(b, '<span>What the team receives</span>', 'sm', { x: SG.x + 2, y: top - (phone ? 22 : 26), free: 1 });
+    who.forEach((q, k) => { const el = lab(b, `<b>${q[0]}</b><span>${q[1]}</span>`, 'mid wrap', { x: SG.x + (k + .5) * cw, y: y2 + 10, ax: -.5, free: 1 }); el.style.width = Math.min(cw - 8, 200) + 'px'; });
+    BEATS[b].draw = (c, a, pr) => { const e = ease(clamp(pr * 1.6 - .2)), xm = SG.x + SG.w / 2; c.globalAlpha = a; c.strokeStyle = '#FFD166'; c.fillStyle = '#FFD166'; c.lineWidth = 1.4; [0, 1, 2].forEach(k => { const x = SG.x + (k + .5) * cw, ym = (y1 + y2) / 2; c.beginPath(); for (let q = 0; q <= 24; q++){ const t = q / 24 * e, bx = lerp(xm, x, t * t * (3 - 2 * t)), yy = lerp(y1, y2, t); q ? c.lineTo(bx, yy) : c.moveTo(bx, yy); } c.stroke(); if (e > .97){ c.beginPath(); c.arc(x, y2, 3.5, 0, TAU); c.fill(); } }); }; }
+  // action: an illustrative epidemic curve
+  { const R_ = rng(61), arr = blank(), hs = [1, 1, 2, 3, 4, 6, 5, 4, 3, 2, 1, 1], cutAt = 6, top = SG.y + (phone ? 58 : 70), bot = SG.y + SG.h - (phone ? 34 : 60), x0 = phone ? SG.x : SG.x + SG.w * .06, wB = phone ? SG.w : SG.w * .88, bw = wB / hs.length, bh = Math.min((bot - top) / 6, bw * 1.15), yb = Math.min(bot, top + bh * 6 + (bot - top - bh * 6) / 2), sl = [];
+    hs.forEach((n, k) => { for (let q = 0; q < n; q++){ const X0 = x0 + k * bw + 2, X1 = x0 + (k + 1) * bw - 2, Y1 = yb - q * bh - 2, Y0 = Y1 - bh + 4, ph = k < cutAt ? k * .07 : .5 + (k - cutAt) * .065; for (let y = Y0 + 1.5; y < Y1; y += phone ? 2.6 : 3.3) for (let x = X0; x < X1 - 1;){ const l = Math.min(X1 - x, 6 + R_() * 14); sl.push([x + l / 2, y, Math.max(1, l - 1), 0, k < cutAt ? .85 : .75, ph, k < cutAt ? 1 : 3, 0]); x += l; } } });
+    fill(arr, ALLREADS, sl, R_); st.act = arr;
+    const b = scene(14, 'act', 6, { cw: phone ? 1.6 : 2.1, prog: 4 }), xm = x0 + cutAt * bw, yt = yb - bh * 6 - 34; lab(b, '<span>New linked cases over time</span>', 'sm', { x: x0 + 2, y: SG.y - 2, free: 1 }); lab(b, '<b>Cluster reported</b>', '', { x: xm + 8, y: yt, free: 1 }); lab(b, '<b>New cases fall</b>', '', { x: x0 + 9.3 * bw, y: yb - bh * 3.6, free: 1, ax: phone ? -.35 : 0 }); lab(b, '<span>Illustrative</span>', 'sm', { x: x0 + 2, y: yb + 8, free: 1 });
+    BEATS[b].draw = (c, a, pr) => { c.globalAlpha = a; c.strokeStyle = 'rgba(143,169,181,.6)'; c.lineWidth = 1; c.beginPath(); c.moveTo(x0, yb + .5); c.lineTo(x0 + wB, yb + .5); c.stroke(); c.globalAlpha = a * clamp((pr - .42) / .06); c.strokeStyle = '#E8EEF0'; c.lineWidth = 1.5; c.setLineDash([4, 4]); c.beginPath(); c.moveTo(xm, yt + 4); c.lineTo(xm, yb); c.stroke(); c.setLineDash([]); }; }
+  for (const k in st){ VB[k] = VB[k] || gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, VB[k]); gl.bufferData(gl.ARRAY_BUFFER, st[k], gl.STATIC_DRAW); }
+  if (slotB) useSlots();
 
-let VL;
-function buildValidation(R){
-  const nRows = 7, top = box.y + box.h * .1, pitch = box.h * .8 / (nRows - 1);
-  const x0 = box.x + box.w * (mobile ? .2 : .12), x1 = box.x + box.w * (mobile ? .98 : .78), Lr = x1 - x0;
-  const vpos = [.07, .16, .29, .37, .52, .61, .74, .83, .93], base = vpos.map(() => Math.floor(R() * 4));
-  const rows = Array.from({ length: nRows }, (_, r) => ({ y: top + r * pitch, dx: r ? (R() - .5) * 46 : 0, drop: vpos.map(() => r && R() < .3 ? 1 : 0) }));
-  const slots = [];
-  rows.forEach((row, r) => { let p = 0; while (p < Lr - 2){ const l = Math.min(Lr - p, 6 + R() * 6); slots.push([x0 + p + l / 2, row.y, l, r]); p += l; } });
-  D.vx = new Float32Array(N); D.vy = new Float32Array(N); D.vl = new Float32Array(N); D.val = new Float32Array(N);
-  D.vr = new Int8Array(N); D.vv = new Int8Array(N).fill(-1); D.vsp = new Float32Array(N); D.vf = new Int8Array(N);
-  const OFF = [0, -1.4, 1.4, -2.8, 2.8, -4.2, 4.2], ALP = [.95, .55, .55, .3, .3, .14, .14];
-  let k = 0;
-  for (let i = NB; i < N; i++){
-    if (!keep(i)) continue;
-    const sl = slots[k % slots.length], layer = Math.floor(k / slots.length); k++;
-    D.vx[i] = sl[0]; D.vy[i] = sl[1] + OFF[Math.min(layer, 6)]; D.vl[i] = Math.max(1.4, sl[2] - 1.3); D.vr[i] = sl[3];
-    D.val[i] = layer > 6 ? 0 : ALP[layer];
-    if (layer === 0){
-      const u0 = (sl[0] - sl[2] / 2 - x0) / Lr, u1 = (sl[0] + sl[2] / 2 - x0) / Lr;
-      vpos.forEach((v, n) => { if (v >= u0 && v < u1) { D.vv[i] = n; D.vsp[i] = (v - u0) / (u1 - u0); } });
-      if (D.vv[i] < 0 && R() < .05) D.vf[i] = 1 + Math.floor(R() * 4);
-    }
-  }
-  VL = { rows, vpos, base, x0, Lr, pitch };
+  // the box the shared stream runs through
+  box = [phone ? -W * .52 : S.x - W / 2, W * .53, H / 2 - (S.y + S.h / 2), S.h * .44];
 }
+const OPEN = [];                                    // where each pathogen sits, for clicks
+let box, route = { y: [0, 0, 0], h: 20 };
 
-// slots sampled row by row from text drawn off screen (red channel 40 = ordinary, 65 = highlight)
-function sampleShapes(draw, R, rowH){
-  const off = document.createElement('canvas'), c = off.getContext('2d', { willReadFrequently: true });
-  off.width = Math.ceil(W); off.height = Math.ceil(H); draw(c);
-  const img = c.getImageData(0, 0, off.width, off.height).data, ow = off.width, oh = off.height, slots = [];
-  const on = (x, y) => x >= 0 && y >= 0 && x < ow && y < oh && img[(y * ow + x) * 4 + 3] > 128;
-  for (let y = 0; y < oh; y += rowH){
-    const yy = Math.round(y); let run = -1, rg = -1;
-    for (let x = 0; x <= ow; x++){
-      const o = x < ow && on(x, yy), g = o ? (img[(yy * ow + x) * 4] > 52 ? 1 : 0) : -1;
-      if (o && run < 0){ run = x; rg = g; }
-      else if (run >= 0 && (!o || g !== rg)){
-        let p = run;
-        while (p < x - 1){ let L = Math.min(x - p, 4 + R() * 8); if (x - p - L < 3) L = x - p; slots.push([p + L / 2, yy, Math.max(1.3, L - 1.3), rg]); p += L; }
-        run = o ? x : -1; rg = g;
-      }
-    }
-  }
-  return slots;
-}
-function buildText(R){
-  const lines = mobile ? ['These 5 cases', 'are genomically', 'linked.'] : ['These 5 cases are', 'genomically linked.'];
-  const fam = '"Archivo", Arial, sans-serif';
-  const probe = document.createElement('canvas').getContext('2d');
-  let fs = 100; probe.font = '800 100px ' + fam;
-  const wMax = Math.max(...lines.map(l => probe.measureText(l).width));
-  fs = Math.min(box.w * .96 / wMax * 100, box.h * (mobile ? .26 : .32));
-  const lh = fs * 1.02, y0 = box.y + box.h * .48 - lh * lines.length / 2 + fs * .78;
-  const slots = shuffle(sampleShapes(c => {
-    c.font = '800 ' + fs + 'px ' + fam; c.textBaseline = 'alphabetic';
-    lines.forEach((l, n) => {
-      let x = box.x + box.w * .02; const y = y0 + n * lh;
-      for (const part of l.split(/(5)/)){ c.fillStyle = part === '5' ? 'rgb(65,0,0)' : 'rgb(40,0,0)'; c.fillText(part, x, y); x += c.measureText(part).width; }
-    });
-  }, R, mobile ? 2.2 : 2.5), R);
-  D.xx = new Float32Array(N); D.xy = new Float32Array(N); D.xl = new Float32Array(N); D.xg = new Int8Array(N).fill(-1);
-  let k = 0;
-  for (let i = NB; i < N; i++){ if (!keep(i)) continue; const sl = slots[k % slots.length]; if (k < slots.length){ D.xg[i] = sl[3]; } D.xx[i] = sl[0]; D.xy[i] = sl[1]; D.xl[i] = sl[2]; k++; }
-  TX = { top: y0 - fs * .78, bottom: y0 + (lines.length - 1) * lh + fs * .25, x: box.x + box.w * .02 };
-}
-function buildEpi(R){
-  const cases = [1, 1, 2, 3, 4, 6, 5, 4, 3, 2, 1, 1, 0, 0];
-  const n = cases.length, iv = 6;
-  const x0 = box.x + box.w * .05, x1 = box.x + box.w * .97, base = box.y + box.h * .86, maxH = box.h * .62;
-  const pitch = (x1 - x0) / n, bw = pitch * .72, unit = maxH / 6, rp = mobile ? 1.9 : 2.1, half = bw / 2;
-  const slots = [];
-  cases.forEach((cnt, w) => {
-    const bx = x0 + w * pitch + (pitch - bw) / 2;
-    for (let c = 0; c < cnt; c++){
-      const cy0 = base - c * unit - 2, cy1 = base - (c + 1) * unit + 2;
-      for (let yy = cy0 - rp / 2; yy > cy1; yy -= rp) for (let j = 0; j < 2; j++) slots.push([bx + half * (j + .5), yy, half - 1.4, w < iv ? 1 : 0]);
-    }
-  });
-  shuffle(slots, R);
-  D.ex = new Float32Array(N); D.ey = new Float32Array(N); D.el = new Float32Array(N); D.eg = new Int8Array(N).fill(-1);
-  let k = 0;
-  for (let i = NB; i < N; i++){ if (!keep(i)) continue; const sl = slots[k % slots.length]; if (k < slots.length) D.eg[i] = sl[3]; D.ex[i] = sl[0]; D.ey[i] = sl[1]; D.el[i] = sl[2]; k++; }
-  EP = { x0, x1, base, maxH, unit, pitch, n, iv, ivx: x0 + iv * pitch };
-}
-
-// ---------- interaction ----------
-let mx = -1e5, my = -1e5, pmx = 0, pmy = 0, ripples = [];
-stage.addEventListener('pointermove', e => { mx = (e.clientX - SR().left); my = (e.clientY - SR().top); }, { passive: true });
-stage.addEventListener('pointerleave', () => { mx = my = -1e5; });
-stage.addEventListener('pointerdown', e => {
-  if (e.target.closest('button')) return;
-  ripples.push({ x: (e.clientX - SR().left), y: (e.clientY - SR().top), t0: performance.now() / 1000, amp: 1 });
-  if (ripples.length > 28) ripples.shift();
-});
+// ---------- small matrix helpers (column major) ----------
+const mul = (a, b) => { const o = new Float32Array(16); for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) o[c * 4 + r] = a[r] * b[c * 4] + a[4 + r] * b[c * 4 + 1] + a[8 + r] * b[c * 4 + 2] + a[12 + r] * b[c * 4 + 3]; return o; };
+function rot(rx, ry, rz){ const a = Math.cos(rx), b = Math.sin(rx), c = Math.cos(ry), d = Math.sin(ry), e = Math.cos(rz), f = Math.sin(rz);
+  const X = [1,0,0,0, 0,a,b,0, 0,-b,a,0, 0,0,0,1], Y = [c,0,-d,0, 0,1,0,0, d,0,c,0, 0,0,0,1], Z = [e,f,0,0, -f,e,0,0, 0,0,1,0, 0,0,0,1]; return mul(mul(X, Y), Z); }
+const model = q => { const m = rot(q.rx, q.ry, q.rz), sy = q.s * q.sy; for (let r = 0; r < 3; r++){ m[r] *= q.s; m[4 + r] *= sy; m[8 + r] *= q.s; } m[12] = q.x; m[13] = q.y; m[14] = q.z; return m; };
+const point = (m, p) => [0, 1, 2, 3].map(r => m[r] * p[0] + m[4 + r] * p[1] + m[8 + r] * p[2] + m[12 + r]);
+function project(vp, m, p){ const w = point(m, p), c = point(vp, w); return [(c[0] / c[3] * .5 + .5) * W, (.5 - c[1] / c[3] * .5) * H]; }
 
 // ---------- timeline ----------
-let ended = false, pos = 0, holdT = 0, t0 = null, lastNow = null, sceneT = 0, conv8 = 0, introStart = 0, lastK = -1;
-const ORDER_X = ORDER.concat([0]), NU = SCENES.length + 1;           // the extra unit is the bookend: back to the sea and the headline
-const UNIT_VH = 75;
-story.style.height = 'calc(' + ((NU - 1) * UNIT_VH) + 'vh + 100svh)';
-const span = () => Math.max(1, story.offsetHeight - stage.offsetHeight);
-const progress = () => clamp((scrollY - story.offsetTop) / span()) * (NU - 1);
-const setP = v => window.scrollTo({ top: story.offsetTop + v / (NU - 1) * span(), left: 0, behavior: 'instant' });
-SCENES.forEach((s, k) => { const b = document.createElement('button'); b.type = 'button'; b.setAttribute('aria-label', 'Go to ' + s); b.innerHTML = '<i></i>'; b.onclick = () => jump(k); dotsEl.appendChild(b); });
-const dots = [...dotsEl.children];
-// autoplay
-const AP = { on: false, pending: !reduce, N: 0, phase: 'hold', mv: 0 };
-const AP_MOVE = 2.2;
-function setBtn(state){
-  playBtn.dataset.state = state === 'playing' ? 'playing' : 'paused';
-  playBtn.querySelector('span').textContent = state === 'playing' ? 'Pause' : state === 'done' ? 'Replay' : 'Play';
-  playBtn.setAttribute('aria-label', state === 'playing' ? 'Pause the animated tour' : state === 'done' ? 'Replay the animated tour' : 'Play the animated tour');
-  stage.classList.toggle('paused', state !== 'playing');
+let tree0 = 0, treeN = 0, cus0 = 0, cusN = 0, abN = 1, progN = 1, flat0 = 0, flatN = 0, fl0 = [1, 0, 0], flN = [1, 0, 0], cwN = 1.5, cw0 = 1.5; let from = null, now_ = null, u = 1, mix0 = 0, mixN = 0, hold = 0, playing = !reduce, clock = 0;
+const steps = [['Opening', 0], ['Reads', 1], ['Quality control', 2], ['Workflows', 3], ['Compute', 4], ['Validation', 5], ['Genomes', 6], ['Typing', 7], ['Relatedness', 11], ['Signal', 12], ['Knowledge translation', 13], ['Action', 14]];
+$('dots').innerHTML = steps.map(s => `<button type="button" aria-label="Go to ${s[0]}"><i></i></button>`).join('');
+const dots = [...$('dots').children]; dots.forEach((d, k) => d.onclick = () => jump(BEATS.findIndex(b => b.step === steps[k][1])));
+// the page's scroll position chooses the scene; the tour and the buttons work by moving the scroll
+const span = () => Math.max(1, story.offsetHeight - stage.offsetHeight), atScroll = () => Math.round(clamp((scrollY - story.offsetTop) / span()) * (BEATS.length - 1));
+const jump = k => { k = clamp(k, 0, BEATS.length - 1); scrollTo({ top: story.offsetTop + k / (BEATS.length - 1) * span(), behavior: 'instant' }); go(k); };
+const copy = t => t.map(q => ({ ...q }));
+function go(k, instant){
+  k = clamp(k, 0, BEATS.length - 1); const B = BEATS[k], was = now_ && BEATS[cur]; cur = k; u = instant || reduce ? 1 : 0; hold = 0;
+  if (B.cus){                                       // a set scene: fly from wherever the reads are now
+    if (!now_) now_ = copy(BEATS.find(b => b.tf).tf); if (cusN < .02 || !was){ slotA = slotB = B.cus; abN = 1; if (!was) cusN = 1; } else if (slotB !== B.cus){ slotA = slotB; slotB = B.cus; abN = u; }
+    useSlots(); progN = reduce || !B.prog ? 1 : 0;
+  } else if (cusN > .98 || !now_){ now_ = copy(B.tf); mixN = B.mix; treeN = B.tree; if (B.fl) flN = B.fl; }   // nothing else is showing, so set the next scene up behind it
+  from = copy(now_); mix0 = mixN; tree0 = treeN; cus0 = cusN; flat0 = flatN; fl0 = flN; cw0 = cwN;
+  stage.classList.toggle('gen', B.cls === 'gen'); stage.classList.toggle('typ', B.cls === 'typ');
+  caps.forEach((c, i) => c.classList.toggle('on', i === B.step)); const at = steps.reduce((m, q, i) => q[1] <= B.step ? i : m, 0); dots.forEach((d, i) => d.setAttribute('aria-current', i === at));
+  BEATS.forEach((b, i) => b.labs.forEach(l => l.el.classList.toggle('on', i === k)));
+  if (!playing) setPlay(false);
 }
-function apStart(){
-  let p = progress();
-  if (p >= NU - 1.02 || scrollY > story.offsetTop + span() + 4){ setP(0); p = 0; introStart = performance.now() / 1000 - t0; }
-  AP.on = true; AP.pending = false; AP.N = Math.round(p); AP.phase = 'hold'; holdT = 0; setP(AP.N); setBtn('playing');
-}
-function apStop(state){ AP.on = false; AP.pending = false; setBtn(state || 'paused'); }
-function apTick(dt, tt){
-  if (AP.pending && tt > 1.9){ if (scrollY <= story.offsetTop + 8) apStart(); else apStop(); return; }
-  if (!AP.on) return;
-  if (AP.phase === 'hold'){
-    setP(AP.N); holdT += dt;
-    if (holdT > HOLD[Math.min(AP.N, HOLD.length - 1)]){ if (AP.N >= NU - 1){ apStop('done'); return; } AP.phase = 'move'; AP.mv = 0; }
-  } else {
-    AP.mv += dt / AP_MOVE; const f = clamp(AP.mv);
-    setP(AP.N + f);
-    if (f >= 1){ AP.N++; AP.phase = 'hold'; holdT = 0; if (AP.N >= NU - 1){ apStop('done'); } }
-  }
-}
-function jump(k){ setP(k); if (AP.on){ AP.N = k; AP.phase = 'hold'; holdT = 0; } }
-document.getElementById('skipintro').onclick = () => { apStop(); document.getElementById('about').scrollIntoView({ behavior: reduce ? 'auto' : 'smooth' }); };
-playBtn.onclick = () => { if (AP.on) apStop(); else apStart(); };
-const takeOver = () => { if (AP.on || AP.pending) apStop(); };
+function setPlay(p){ playing = p; const done = !p && cur === BEATS.length - 1, w = p ? 'Pause' : done ? 'Replay' : 'Play'; playBtn.dataset.state = p ? 'playing' : 'paused'; playBtn.querySelector('span').textContent = w; playBtn.setAttribute('aria-label', w + ' the animated tour'); }
+playBtn.onclick = () => { if (!playing && cur === BEATS.length - 1) jump(0); else if (!playing) jump(cur); setPlay(!playing); };
+let skipping = 0;
+$('skipintro').onclick = () => { setPlay(false); skipping = 1; setTimeout(() => skipping = 0, 1600); $('about').scrollIntoView({ behavior: reduce ? 'auto' : 'smooth' }); };
+// as soon as the visitor scrolls, the tour hands over to them
+const takeOver = () => { if (playing) setPlay(false); }, inStory = () => story.getBoundingClientRect().bottom > H * .6;
 addEventListener('wheel', takeOver, { passive: true });
-addEventListener('touchstart', e => { if (!e.target.closest || !e.target.closest('#stage')) takeOver(); else if (AP.on) holdT = 0; }, { passive: true });
-addEventListener('touchmove', takeOver, { passive: true });
+let ty = 0; addEventListener('touchstart', e => ty = e.touches[0].clientY, { passive: true }); addEventListener('touchmove', e => { if (Math.abs(e.touches[0].clientY - ty) > 10) takeOver(); }, { passive: true });
 addEventListener('keydown', e => {
-  if (['ArrowDown', 'ArrowUp', 'PageDown', 'PageUp', ' ', 'Home', 'End'].includes(e.key)) takeOver();
-  const inStory = scrollY < story.offsetTop + span() - 2;
-  if (inStory && e.key === 'ArrowRight'){ e.preventDefault(); jump(Math.min(NU - 1, Math.round(progress()) + 1)); }
-  if (inStory && e.key === 'ArrowLeft'){ e.preventDefault(); jump(Math.max(0, Math.round(progress()) - 1)); }
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  if (['ArrowDown', 'ArrowUp', 'PageDown', 'PageUp', 'Home', 'End'].includes(e.key) || (e.key === ' ' && !e.target.closest('button'))) takeOver();
+  if (inStory() && (e.key === 'ArrowRight' || e.key === 'ArrowLeft')){ e.preventDefault(); jump(cur + (e.key === 'ArrowRight' ? 1 : -1)); }
 });
-setBtn(AP.pending ? 'playing' : 'paused');
+let mx = -1e4, my = -1e4, px = 0, py = 0, down = null; const rip = new Float32Array(16).fill(-99); let ripN = 0;
+const ripple = (x, y) => { if (!reduce) rip.set([x, H - y, clock, 1], ripN++ % 4 * 4); }, at = e => { const q = stage.getBoundingClientRect(); return [e.clientX - q.left, e.clientY - q.top]; };
+stage.addEventListener('pointermove', e => { if (e.pointerType !== 'touch' || down) [mx, my] = at(e); }, { passive: true });
+stage.addEventListener('pointerleave', () => mx = my = -1e4);
+stage.addEventListener('pointerdown', e => { if (!e.target.closest('button,a')) down = at(e); });
+addEventListener('pointerup', e => { if (!down) return; const [x, y] = at(e), dx = x - down[0], dy = y - down[1];
+  if (e.pointerType === 'touch' && Math.abs(dx) > 45 && Math.abs(dx) > Math.abs(dy) * 1.4) jump(cur + (dx < 0 ? 1 : -1)); else if (Math.hypot(dx, dy) < 10) tap(x, y);
+  down = null; if (e.pointerType === 'touch') mx = my = -1e4; });
+addEventListener('pointercancel', () => { down = null; mx = my = -1e4; });
 
-// ---------- scene targets ----------
-const o1 = {}, o2 = {};
-function stream(i, X, Y, Ww, Hh, t, o, spMul){
-  const span = Ww + 60, xx = (D.sx[i] * span + t * D.sp[i] * spMul) % span;
-  o.x = X - 30 + xx; o.y = Y + D.row[i] * Hh; o.fade = clamp(Math.min(xx, span - xx) / 70);
-}
-function set(o, a, l, w, al, c, tail, fray){ o.a = a; o.l = l; o.w = w; o.al = al; o.c = c; o.tail = tail; o.fray = fray; o.sn = undefined; o.dot = 0; }
+// ---------- hidden extras ----------
+// Click a pathogen: a fact. Click the sky in the opening, or type 747: airliner. Type bike: the ride. Type cat.
+// Three clicks on one spot: a culture plate. Five quick clicks: chain reaction. Type nextflow, aurora, or g for a Gram stain.
+const EG = { found: new Set(), cat: null, plane: null, bike: null, dish: null, aurora: false, gram: false, clicks: [], keys: '', gT: 0, idle: 0, rode: false }, TOTAL = 9;
+let SH = null, toastT = 0, factT = 0; const toastEl = $('toast'), factEl = $('fact');
+function found(n, title){ const fresh = !EG.found.has(n); EG.found.add(n); toastEl.innerHTML = `<b>${title}</b>${fresh ? ` · ${EG.found.size} of ${TOTAL} found` : ''}`; toastEl.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => toastEl.classList.remove('on'), 3400); hold = 0; }
+const FACTS = ['Its RNA genome is about 30,000 bases long, one of the largest of any RNA virus.', 'One of the most contagious viruses known: one case can infect 12 to 18 susceptible people.', 'A large DNA virus, with a genome of about 197,000 bases.', 'Its genome comes in eight separate segments, which can reshuffle when two strains infect the same cell.', 'Carbapenemase genes often travel on plasmids, so resistance can jump between bacterial species.', 'Grows in grape-like clusters. Staphyle is Greek for a bunch of grapes.', 'Forms tough spores that survive alcohol hand rub, which is why soap and water matter.', 'Divides only about once a day, so culture takes weeks. Genomics can get answers faster.'];
+function fact(o){ const q = OPEN[o]; factEl.innerHTML = `<b style="color:${COL[o]}">${ORG[o].n}</b>${FACTS[o]}`; const w = phone ? 220 : 260; factEl.style.width = w + 'px'; const h = factEl.offsetHeight, x = clamp(q.x - w / 2, 12, W - w - 12), y = q.low + 30 + h > H - 90 ? q.y - q.r - h - 6 : q.low + 28; factEl.style.transform = `translate(${x}px,${Math.max(56, y)}px)`; factEl.classList.add('on'); clearTimeout(factT); factT = setTimeout(() => factEl.classList.remove('on'), 5500); found(1, 'Pathogen facts'); hold = -4; }
 
-function tgt(s, i, t, tt, o){
-  const z = D.z[i];
-  if (i < NB){
-    // background sea: full screen, depth-scaled speed and size, parallax with the pointer
-    stream(i, 0, -20, W, H + 40, t, o, 1);
-    o.x += pmx * (z - .4) * 34; o.y += pmy * (z - .4) * 22;
-    if (s === 7){
-      const n = D.tile[i], [x0, y0] = tileRect(n), st = tileStatus(n, t), span = TL.tw + 10;
-      if (n === TL.sampleTile){ o.x = x0 + D.sx[i] * TL.tw; o.y = y0 + D.trow[i] * TL.th; set(o, 0, 3, .8, 0, C_READ, 0, 0); return; }
-      const xx = st === 1 ? (D.sx[i] * span + t * (16 + z * 22)) % span : D.sx[i] * (TL.tw - 8) + 6;
-      o.x = x0 - 2 + xx; o.y = y0 + 4 + D.trow[i] * (TL.th - 8);
-      const fd = st === 1 ? clamp(Math.min(xx, span - xx) / 8) : 1;
-      set(o, 0, Math.min(D.len[i] * .55, TL.tw * .25), .9, (st === 0 ? .05 : st === 1 ? .32 : .2) * fd, st === 2 ? C_BONE : C_READ, 0, 0);
-      return;
-    }
-    const dim = [1, .7, .5, .42, .38, .36, .36, 0, .3, .28, .28, .34][s];
-    set(o, 0, D.len[i], .55 + z * .9, (.03 + z * .085) * o.fade * dim, C_READ, 0, 0);
-    return;
-  }
-  if (s === 0){
-    stream(i, 0, -20, W, H + 40, t, o, 1.1);
-    o.x += pmx * (z - .4) * 34; o.y += pmy * (z - .4) * 22;
-    const k = D.slot[i];
-    if (k >= 0){
-      const sl = D.slots[k], g = sl[3];
-      const e = ended ? 0 : reduce ? 1 : ease(clamp((tt - .5 - D.d[i] * 1.3) / 1.3));
-      let dx = Math.sin(t * .23 + g * 1.7) * 7, dy = Math.cos(t * .19 + g * 2.3) * 6;
-      const ba = t - EG.burst[g];
-      if (ba >= 0 && ba < 1.8){
-        const L = labels[g], vx = sl[0] - L.cx, vy = sl[1] - L.cy, d = Math.hypot(vx, vy) || 1, kk = Math.sin(Math.PI * ba / 1.8);
-        const r = (50 + D.r1[i] * 90) * kk, th = Math.atan2(vy, vx) + kk * (D.r1[i] - .5) * 2.4;
-        dx += Math.cos(th) * r + vx / d * 4; dy += Math.sin(th) * r;
-      }
-      o.x = lerp(o.x, sl[0] + dx, e); o.y = lerp(o.y, sl[1] + dy, e);
-      const c = e > .55 ? ORG[g] : C_READ;
-      set(o, 0, lerp(D.len[i], sl[2], e), lerp(1, 1.7, e), lerp(.14 * o.fade, .95 * sl[4], e), c, 0, 0);
-    } else set(o, 0, D.len[i], 1 + z * .6, .12 * o.fade, C_READ, 0, 0);
-    return;
-  }
-  if (s === 1){
-    stream(i, box.x, box.y, box.w, box.h, t, o, 1.25);
-    set(o, 0, D.len[i] * 1.1, 1.2 + z * .6, .46 * kBox * o.fade, C_READ, 0, 0);
-    return;
-  }
-  if (s === 11){
-    const k = D.bk[i];
-    o.x = D.bx[i]; o.y = D.by[i];
-    const circ = k === 1 || k === 2 || k === 3 || k === 7 || k === 8, chr = k === 1 || k === 7;
-    if (circ){ const rot = t * .025, cx0 = chr ? BR.ccx : BR.pcx, cy0 = chr ? BR.ccy : BR.pcy, dx = o.x - cx0, dy = o.y - cy0, cr = Math.cos(rot), sr = Math.sin(rot); o.x = cx0 + dx * cr - dy * sr; o.y = cy0 + dx * sr + dy * cr; }
-    const lr = k === 7 || k === 8, col = k === 3 ? ORG[3] : k === 6 ? ORG[1] : lr ? ORG[2] : C_READ;
-    set(o, D.ba[i] + (circ ? t * .025 : 0), D.bl[i], lr ? 1.7 : 1.2, lr ? .95 : (k === 3 ? .95 : k === 6 ? .75 : .5) * kBox * (k === 3 || k === 6 ? 1.6 : 1), col, 0, 0);
-    o.sn = D.bsn[i]; o.sp = D.bsp[i];
-    if (!keep(i) || !k) o.al = 0;
-    return;
-  }
-  if (s >= 7){
-    const q = D.qc[i], bcx = box.x + box.w / 2, bcy = box.y + box.h / 2;
-    if (s === 7){
-      const [x0, y0] = tileRect(TL.sampleTile), span = TL.tw + 10, xx = (D.sx[i] * span + t * (22 + z * 26)) % span;
-      o.x = x0 - 5 + xx; o.y = y0 + 4 + D.row[i] * (TL.th - 8);
-      set(o, 0, Math.min(D.len[i] * .6, TL.tw * .3), 1, (D.d[i] < .05 ? .5 : 0) * clamp(Math.min(xx, span - xx) / 8), C_BONE, 0, 0);
-      o.sn = -1;
-    } else if (s === 8){
-      const r = D.vr[i], k = 1 - conv8, row = VL.rows[r];
-      const shift = r === 0 ? 0 : row.dx * k, wob = r === 0 ? 0 : Math.sin(t * 1.3 + r * 2 + D.vx[i] * .02) * 3 * k;
-      o.x = D.vx[i] + shift + (r ? (D.r1[i] - .5) * 10 * k : 0); o.y = D.vy[i] + wob;
-      set(o, 0, D.vl[i], 1.4, D.val[i] * (r === 0 ? 1 : lerp(.55, 1, conv8)), r === 0 || conv8 > .6 ? C_BONE : C_READ, 0, 0);
-      const v = D.vv[i];
-      if (v >= 0 && (r === 0 || conv8 > .55 || !row.drop[v])){ o.sn = VL.base[v]; o.sp = D.vsp[i]; o.dot = 1; }
-      else if (D.vf[i] && r > 0 && conv8 < .55){ o.sn = D.vf[i] - 1; o.sp = .5; o.dot = 1; }
-      else o.sn = -1;
-    } else if (s === 9){
-      o.x = D.xx[i]; o.y = D.xy[i];
-      set(o, 0, D.xl[i], mobile ? 1.6 : 1.9, D.xg[i] < 0 ? 0 : .9, D.xg[i] === 1 ? C_SIG : C_BONE, 0, 0);
-      o.sn = -1;
-    } else {
-      o.x = D.ex[i]; o.y = D.ey[i];
-      set(o, 0, D.el[i], mobile ? 1.5 : 1.7, D.eg[i] < 0 ? 0 : D.eg[i] === 1 ? .95 : .5, D.eg[i] === 1 ? C_SIG : C_BONE, 0, 0);
-      o.sn = -1;
-    }
-    if (!keep(i)) o.al = 0;
-    return;
-  }
-  if (s >= 3){
-    const q = D.qc[i], z2 = .9 + z * .4;
-    if (s <= 4){
-      // genome / typing
-      const th = D.gth[i] + t * .03, r = D.gr[i];
-      o.x = G.cx + Math.cos(th) * r; o.y = G.cy + Math.sin(th) * r;
-      set(o, th + Math.PI / 2, D.gl[i], 1.2 * z2, .5 * kBox, C_READ, 0, 0);
-      o.sn = D.gsn[i]; o.sp = D.gsp[i];
-      if (s === 4){ if (D.gh[i]){ o.al = .95; o.c = C_BONE; o.dot = 1; } else { o.al *= .34; o.sn = -1; } }
-      else if (D.gerr[i]) o.al *= .9;
-    } else {
-      // relatedness / signal
-      o.x = D.tx[i]; o.y = D.ty[i];
-      set(o, D.ta[i], D.tl[i], 1.5, D.tal[i], C_READ, 0, 0);
-      o.sn = D.tsn[i]; o.sp = D.tsp[i];
-      if (s === 6){ if (D.tc[i]){ o.c = C_SIG; o.al = Math.min(1, D.tal[i] * 1.15); o.sn = -1; } else { o.c = C_DIM; o.al = D.tal[i] * .8; o.sn = -1; } }
-    }
-    if (!keep(i)) o.al = 0;
-    return;
-  }
-  // s === 2: quality control. A river flows through a gate.
-  const span = box.w + 60, spd = 70 + z * 30;
-  const xx = (D.sx[i] * span + t * spd) % span, fade = clamp(Math.min(xx, span - xx) / 60);
-  const x = box.x - 30 + xx, cy = box.y + box.h * .5, q = D.qc[i];
-  const jit = Math.sin(t * 1.4 + D.r1[i] * 40) * 2.2;
-  const yRaw = cy + (D.row[i] - .5) * box.h * .66 + jit, yClean = cy + (D.row[i] - .5) * box.h * .34;
-  const L = D.len[i] * 1.1, wd = 1.2 + z * .6;
-  o.x = x; o.y = yRaw;
-  if (x < gate.x){
-    const f = fade * kBox;
-    if (q === 0) set(o, 0, L, wd, .42 * f, C_READ, 0, 0);
-    else if (q === 1) set(o, 0, L * 1.35, wd, .5 * f, C_READ, .3, 0);
-    else if (q === 4) set(o, 0, L * 1.3, wd, .46 * f, C_READ, 0, .3);
-    else if (q === 2) set(o, 0, L * .55, wd, .42 * f, C_LOWQ, 0, 1);
-    else set(o, 0, L, wd, .6 * f, C_HOST, 0, 0);
-    return;
-  }
-  const age = (x - gate.x) / spd, k = ease(clamp(age / .7));
-  if (q === 0 || q === 1 || q === 4){ o.y = lerp(yRaw, yClean, k); set(o, 0, L, wd, lerp(.42, .4, k) * fade * kBox, k > .4 ? C_BONE : C_READ, 0, 0); return; }
-  if (q === 2){ o.y = yRaw + 14 * age + 46 * age * age; o.x = gate.x + (x - gate.x) * .55; set(o, (D.r1[i] - .5) * age * 1.4, L * .55, wd, .55 * clamp(1 - age / 2) * fade, C_LOWQ, 0, 1); return; }
-  o.x = gate.x + (x - gate.x) * .7;
-  o.y = lerp(yRaw, box.y + box.h * 1.02 + 40 * age, ease(clamp(age / 1.4)));
-  set(o, .5 * ease(clamp(age / 1.4)), L, wd, .65 * clamp(1 - age / 2.4) * fade, C_HOST, 0, 0);
-}
-
-// clipped adapter fragments (only in the QC scene)
-function frag(j, t, o){
-  const i = D.fragOf[j], z = D.z[i];
-  const span = box.w + 60, spd = 70 + z * 30, xx = (D.sx[i] * span + t * spd) % span, x = box.x - 30 + xx;
-  if (x < gate.x){ o.al = 0; return; }
-  const age = (x - gate.x) / spd;
-  const cy = box.y + box.h * .5, yRaw = cy + (D.row[i] - .5) * box.h * .66;
-  const L = D.len[i] * 1.1;
-  o.x = gate.x + 4 + age * 30; o.y = yRaw + 30 * age * age + 6 * age;
-  const q4 = D.qc[i] === 4;
-  o.a = (D.r1[i] - .5) * age * 2.4; o.l = L * (q4 ? .39 : .45); o.w = 1.3 + z * .6; o.q4 = q4;
-  o.al = (q4 ? .7 : .95) * clamp(1 - age / 1.8);
-}
-
-// ---------- easter eggs ----------
-// 1 fact cards · 2 ACGT letters · 3 mutation inspector · 4 Gram stain · 5 Petri dish · 7 pipeline
-// 8 cat · 9 airliner · 10 bike · 11 gravity well · 12 ripple chain · 13 aurora
-const EGG_TOTAL = 12;
-const EG = { found: new Set(), burst: new Float32Array(8).fill(-99), fact: null, base: false, gram: false, dish: null, nf: null,
-  cat: null, plane: null, bike: null, tip: null, hold: null, aurora: false, clicks: [], keys: '', gTimer: 0, idleOpen: 0 };
-const toastEl = document.getElementById('toast'); let toastTimer = 0;
-function toast(html){ toastEl.innerHTML = html; toastEl.classList.add('on'); clearTimeout(toastTimer); toastTimer = setTimeout(() => toastEl.classList.remove('on'), 3400); }
-function found(n, title){ const fresh = !EG.found.has(n); EG.found.add(n); toast('<b>' + title + '</b>' + (fresh ? ' · ' + EG.found.size + ' of ' + EGG_TOTAL + ' found' : '')); holdT = 0; }
-const FACTS = [
-  'Its RNA genome is about 30,000 bases long, one of the largest of any RNA virus.',
-  'Its genome comes in eight separate segments, which can reshuffle when two strains infect the same cell.',
-  'One of the most contagious viruses known: one case can infect 12 to 18 susceptible people.',
-  'A large DNA virus, with a genome of about 197,000 bases.',
-  'Carbapenemase genes often travel on plasmids, so resistance can jump between bacterial species.',
-  'Grows in grape-like clusters. Staphyle is Greek for a bunch of grapes.',
-  'Forms tough spores that survive alcohol hand rub, which is why soap and water matter.',
-  'Divides only about once a day, so culture takes weeks. Genomics can get answers faster.'
-];
-
-// shapes drawn off screen and cut into reads; red channel 40 + 25g marks a part
-function shapeSlots(w, h, draw, rowH, R){
-  const c = document.createElement('canvas'); c.width = Math.ceil(w); c.height = Math.ceil(h);
-  const x = c.getContext('2d', { willReadFrequently: true }); x.lineCap = 'round'; x.lineJoin = 'round'; draw(x);
-  const img = x.getImageData(0, 0, c.width, c.height).data, out = [];
-  for (let y = 0; y < c.height; y += rowH){
-    const yy = Math.round(y); let run = -1, rg = -1;
-    for (let X = 0; X <= c.width; X++){
-      const on = X < c.width && img[(yy * c.width + X) * 4 + 3] > 128, g = on ? Math.round((img[(yy * c.width + X) * 4] - 40) / 25) : -1;
-      if (on && run < 0){ run = X; rg = g; }
-      else if (run >= 0 && (!on || g !== rg)){
-        let p = run;
-        while (p < X - 1){ let L = Math.min(X - p, 3 + R() * 6); if (X - p - L < 2.5) L = X - p; out.push([p + L / 2 - w / 2, yy - h / 2, Math.max(1.2, L - 1), rg]); p += L; }
-        run = on ? X : -1; rg = g;
-      }
-    }
-  }
+// shapes drawn off screen and cut into short strokes; the red channel marks each part
+function strokes(w, h, paint, row, R_){
+  const c = document.createElement('canvas'); c.width = Math.ceil(w); c.height = Math.ceil(h); const x = c.getContext('2d', { willReadFrequently: true }); x.lineCap = x.lineJoin = 'round'; paint(x);
+  const d = x.getImageData(0, 0, c.width, c.height).data, out = [];
+  for (let y = 0; y < c.height; y += row){ const yy = Math.round(y); let a = -1, g0 = -1;
+    for (let X = 0; X <= c.width; X++){ const k = (yy * c.width + X) * 4, on = X < c.width && d[k + 3] > 128, g = on ? Math.round((d[k] - 40) / 25) : -1;
+      if (on && a < 0){ a = X; g0 = g; } else if (a >= 0 && (!on || g !== g0)){ let p = a; while (p < X - 1){ let L = Math.min(X - p, 3 + R_() * 6); if (X - p - L < 2.5) L = X - p; out.push([p + L / 2 - w / 2, yy - h / 2, Math.max(1.2, L - 1), g0]); p += L; } a = on ? X : -1; g0 = g; } } }
   return out;
 }
 const pc = g => `rgb(${40 + g * 25},0,0)`;
-function buildEggs(R){
-  const S = mobile ? .72 : 1;
-  // cat, side view, facing right
-  const cw = 170 * S, ch = 118 * S;
-  const cat = shapeSlots(cw, ch, x => {
-    x.fillStyle = pc(0);
-    x.beginPath(); x.ellipse(cw * .46, ch * .56, cw * .23, ch * .14, -.04, 0, TAU); x.fill();          // body
-    x.beginPath(); x.ellipse(cw * .64, ch * .47, cw * .08, ch * .13, -.5, 0, TAU); x.fill();            // chest and neck
-    x.beginPath(); x.ellipse(cw * .75, ch * .32, ch * .13, ch * .115, 0, 0, TAU); x.fill();            // head
-    x.beginPath(); x.moveTo(cw * .69, ch * .26); x.lineTo(cw * .695, ch * .09); x.lineTo(cw * .745, ch * .22); x.fill();   // ears
-    x.beginPath(); x.moveTo(cw * .77, ch * .22); x.lineTo(cw * .82, ch * .08); x.lineTo(cw * .835, ch * .27); x.fill();
-    x.beginPath(); x.ellipse(cw * .835, ch * .36, cw * .03, ch * .035, 0, 0, TAU); x.fill();            // muzzle
-    x.strokeStyle = pc(1); x.lineWidth = ch * .045;
-    x.beginPath(); x.moveTo(cw * .25, ch * .52); x.bezierCurveTo(cw * .1, ch * .58, cw * .03, ch * .36, cw * .1, ch * .14); x.stroke();   // tail
-    [[.6, 2], [.545, 3], [.335, 2], [.28, 3]].forEach(([u, g]) => { x.strokeStyle = pc(g); x.lineWidth = cw * .028; x.beginPath(); x.moveTo(cw * u, ch * .62); x.lineTo(cw * (u + .005), ch * .9); x.stroke(); });
-  }, mobile ? 2.4 : 2.6, R);
-  // airliner, top view, nose right, four engines
-  const pw = 230 * S, ph = 190 * S;
-  const plane = shapeSlots(pw, ph, x => {
-    x.fillStyle = pc(0);
-    const poly = pts => { x.beginPath(); pts.forEach(([u, v], n) => n ? x.lineTo(pw * u, ph * v) : x.moveTo(pw * u, ph * v)); x.fill(); };
-    if (x.roundRect){ x.beginPath(); x.roundRect(pw * .06, ph * .46, pw * .88, ph * .08, ph * .04); x.fill(); } else x.fillRect(pw * .06, ph * .46, pw * .88, ph * .08);
-    poly([[.56, .47], [.36, .03], [.3, .05], [.42, .47]]); poly([[.56, .53], [.36, .97], [.3, .95], [.42, .53]]);
-    poly([[.17, .47], [.08, .29], [.05, .3], [.11, .47]]); poly([[.17, .53], [.08, .71], [.05, .7], [.11, .53]]);
-    x.fillStyle = pc(1);
-    [[.47, .32], [.4, .18], [.47, .68], [.4, .82]].forEach(([u, v]) => { x.beginPath(); x.ellipse(pw * u, ph * v, pw * .04, ph * .02, 0, 0, TAU); x.fill(); });
-  }, mobile ? 2.2 : 2.4, R);
-  const engines = [[.43, .32], [.36, .18], [.43, .68], [.36, .82]].map(([u, v]) => [(u - .5) * pw, (v - .5) * ph]);
-  // road bike, side view
-  const bw = 170 * S, bh = 106 * S, wr = bh * .3;
-  const bike = shapeSlots(bw, bh, x => {
-    [[.2, 1], [.8, 2]].forEach(([u, g]) => {
-      x.strokeStyle = pc(g); x.lineWidth = 3.2 * S; x.beginPath(); x.arc(bw * u, bh * .68, wr, 0, TAU); x.stroke();
-      x.lineWidth = 1.3; for (let k = 0; k < 3; k++){ const a = k * Math.PI / 3; x.beginPath(); x.moveTo(bw * u - Math.cos(a) * wr, bh * .68 - Math.sin(a) * wr); x.lineTo(bw * u + Math.cos(a) * wr, bh * .68 + Math.sin(a) * wr); x.stroke(); }
-    });
-    x.strokeStyle = pc(0); x.lineWidth = 3.4 * S;
-    const P = (u, v) => [bw * u, bh * v], line = (a, b) => { x.beginPath(); x.moveTo(...P(...a)); x.lineTo(...P(...b)); x.stroke(); };
-    const rear = [.2, .68], bb_ = [.46, .7], seat = [.39, .27], head = [.7, .27], front = [.8, .68];
-    line(rear, bb_); line(bb_, seat); line(seat, rear); line(seat, head); line(head, bb_); line(head, front);
-    line([.33, .2], [.45, .2]); line(seat, [.39, .2]); line(head, [.73, .16]); line([.73, .16], [.82, .17]);
-    x.beginPath(); x.moveTo(...P(.82, .17)); x.quadraticCurveTo(...P(.88, .2), ...P(.83, .32)); x.stroke();
-  }, mobile ? 2.2 : 2.4, R);
-  const wheels = [[(.2 - .5) * bw, (.68 - .5) * bh], [(.8 - .5) * bw, (.68 - .5) * bh]];
-  // background reads are lent to the eggs; give each egg its own stretch
-  const want = { cat: cat.length, plane: plane.length, trail: mobile ? 360 : 700, bike: bike.length, dish: mobile ? 260 : 460 };
-  const scale = Math.min(1, (NB * .8) / Object.values(want).reduce((a, b) => a + b, 0));
-  EG.role = new Int8Array(NB); EG.slot = new Int32Array(NB);
-  let p = 0; const roles = ['cat', 'plane', 'trail', 'bike', 'dish'];
-  const sets = { cat, plane, bike };
-  EG.shapes = { cat, plane, bike, engines, wheels, wr, cw, ch, pw, ph, bw, bh };
-  roles.forEach((r, ri) => {
-    const n = Math.floor(want[r] * scale);
-    for (let j = 0; j < n && p < NB; j++, p++){ EG.role[p] = ri + 1; EG.slot[p] = sets[r] ? Math.floor(j * sets[r].length / n) : j; }
-    EG['n_' + r] = n;
-  });
+function makeExtras(){
+  const R_ = rng(61), k = phone ? .66 : 1, cw = 170 * k, ch = 118 * k, pw = 230 * k, ph = 190 * k, bw = 170 * k, bh = 106 * k, wr = bh * .3;
+  const cat = strokes(cw, ch, x => {
+    const el = (a, b, c, d, e) => { x.beginPath(); x.ellipse(cw * a, ch * b, c, d, e, 0, TAU); x.fill(); };
+    x.fillStyle = pc(0); el(.46, .56, cw * .23, ch * .14, -.04); el(.64, .47, cw * .08, ch * .13, -.5); el(.75, .32, ch * .13, ch * .115, 0);
+    [[[.69, .26], [.695, .09], [.745, .22]], [[.77, .22], [.82, .08], [.835, .27]]].forEach(t => { x.beginPath(); t.forEach(p => x.lineTo(cw * p[0], ch * p[1])); x.fill(); }); el(.835, .36, cw * .03, ch * .035, 0);
+    x.strokeStyle = pc(1); x.lineWidth = ch * .045; x.beginPath(); x.moveTo(cw * .25, ch * .52); x.bezierCurveTo(cw * .1, ch * .58, cw * .03, ch * .36, cw * .1, ch * .14); x.stroke();
+    [[.6, 2], [.545, 3], [.335, 2], [.28, 3]].forEach(([q, g]) => { x.strokeStyle = pc(g); x.lineWidth = cw * .028; x.beginPath(); x.moveTo(cw * q, ch * .62); x.lineTo(cw * (q + .005), ch * .9); x.stroke(); });
+  }, 2.5, R_);
+  const plane = strokes(pw, ph, x => {
+    x.fillStyle = pc(0); const poly = t => { x.beginPath(); t.forEach(p => x.lineTo(pw * p[0], ph * p[1])); x.fill(); };
+    x.beginPath(); x.roundRect(pw * .06, ph * .46, pw * .88, ph * .08, ph * .04); x.fill();
+    poly([[.56, .47], [.36, .03], [.3, .05], [.42, .47]]); poly([[.56, .53], [.36, .97], [.3, .95], [.42, .53]]); poly([[.17, .47], [.08, .29], [.05, .3], [.11, .47]]); poly([[.17, .53], [.08, .71], [.05, .7], [.11, .53]]);
+    x.fillStyle = pc(1); [[.47, .32], [.4, .18], [.47, .68], [.4, .82]].forEach(([a, b]) => { x.beginPath(); x.ellipse(pw * a, ph * b, pw * .04, ph * .02, 0, 0, TAU); x.fill(); });
+  }, 2.4, R_);
+  const bike = strokes(bw, bh, x => {
+    [[.2, 1], [.8, 2]].forEach(([a, g]) => { x.strokeStyle = pc(g); x.lineWidth = 3.2 * k; x.beginPath(); x.arc(bw * a, bh * .68, wr, 0, TAU); x.stroke(); x.lineWidth = 1.3; for (let n = 0; n < 3; n++){ const q = n * Math.PI / 3; x.beginPath(); x.moveTo(bw * a - Math.cos(q) * wr, bh * .68 - Math.sin(q) * wr); x.lineTo(bw * a + Math.cos(q) * wr, bh * .68 + Math.sin(q) * wr); x.stroke(); } });
+    x.strokeStyle = pc(0); x.lineWidth = 3.4 * k; const seg = (a, b) => { x.beginPath(); x.moveTo(bw * a[0], bh * a[1]); x.lineTo(bw * b[0], bh * b[1]); x.stroke(); }, rear = [.2, .68], bb = [.46, .7], seat = [.39, .27], head = [.7, .27];
+    [[rear, bb], [bb, seat], [seat, rear], [seat, head], [head, bb], [head, [.8, .68]], [[.33, .2], [.45, .2]], [seat, [.39, .2]], [head, [.73, .16]], [[.73, .16], [.82, .17]]].forEach(q => seg(...q));
+    x.beginPath(); x.moveTo(bw * .82, bh * .17); x.quadraticCurveTo(bw * .88, bh * .2, bw * .83, bh * .32); x.stroke();
+  }, 2.3, R_);
+  const trail = Array.from({ length: phone ? 260 : 480 }, (_, n) => [n, R_()]);
+  SH = { cat, plane, bike, trail, cw, ch, pw, ph, bw, bh, wr, eng: [[.43, .32], [.36, .18], [.43, .68], [.36, .82]].map(q => [(q[0] - .5) * pw, (q[1] - .5) * ph]), wh: [[-.3 * bw, .18 * bh], [.3 * bw, .18 * bh]] };
 }
-
-// where an egg wants a borrowed background read; returns blend weight
-const EO = {};
-function eggBg(i, T, o){
-  const role = EG.role[i]; if (!role) return 0;
-  const sl = EG.slot[i], S = EG.shapes;
-  if (role === 1 && EG.cat){
-    const c = EG.cat, s = S.cat[sl], g = s[3];
-    let x = s[0], y = s[1];
-    if (g === 2 || g === 3){ const ph = Math.sin(c.dist * .11) * (g === 2 ? 1 : -1) * (c.state === 'sit' ? 0 : 1); x += ph * 3.5; y -= Math.max(0, ph) * 2; }
-    if (g === 1){ const px = -S.cw * .27, py = 0, a = Math.sin(T * (c.state === 'sit' ? 6 : 3)) * (c.state === 'sit' ? .45 : .25), dx = x - px, dy = y - py; x = px + dx * Math.cos(a) - dy * Math.sin(a); y = py + dx * Math.sin(a) + dy * Math.cos(a); }
-    o.x = c.x + x * c.dir; o.y = c.y + y + Math.sin(c.dist * .22) * (c.state === 'sit' ? 0 : .8);
-    o.a = 0; o.l = s[2]; o.w = 1.4; o.al = .75; o.c = g === 1 ? C_SOFT : C_BONE; o.sn = -1; o.tail = 0; o.fray = 0;
-    return c.w;
-  }
-  if (role === 2 && EG.plane){
-    const pl = EG.plane, s = S.plane[sl];
-    o.x = pl.x + s[0]; o.y = pl.y + s[1]; o.a = 0; o.l = s[2]; o.w = 1.4; o.al = .8; o.c = C_BONE; o.sn = -1; o.tail = 0; o.fray = 0;
-    return pl.vis;
-  }
-  if (role === 3 && EG.plane){
-    const pl = EG.plane, n = EG.n_trail, tau = (sl / n) * 2.8, ae = pl.age - tau;
-    if (ae < 0 || ae > pl.dur){ o.al = 0; return 1; }
-    const [px, py] = planePos(ae), eg = S.engines[sl % 4];
-    o.x = px + eg[0] - 6 - (D.r1[i] - .5) * 6; o.y = py + eg[1] + tau * 5 + Math.sin(tau * 3 + sl) * tau * 2.5;
-    o.a = 0; o.l = 6 + tau * 3; o.w = 1.3 + tau * .5; o.al = .5 * (1 - tau / 2.8); o.c = C_BONE; o.sn = -1; o.tail = 0; o.fray = 0;
-    return 1;
-  }
-  if (role === 4 && EG.bike){
-    const bk = EG.bike, s = S.bike[sl], g = s[3];
-    let x = s[0], y = s[1];
-    if (g === 1 || g === 2){ const [wx, wy] = S.wheels[g - 1], a = -bk.dist / S.wr, dx = x - wx, dy = y - wy; x = wx + dx * Math.cos(a) - dy * Math.sin(a); y = wy + dx * Math.sin(a) + dy * Math.cos(a); }
-    o.x = bk.x + x; o.y = bk.y + y; o.a = 0; o.l = s[2]; o.w = 1.5; o.al = .8; o.c = g ? C_READ : C_BONE; o.sn = -1; o.tail = 0; o.fray = 0;
-    return bk.vis;
-  }
-  if (role === 5 && EG.dish){
-    const d = EG.dish, age = T - d.t0, col = d.col[sl % d.col.length], grow = ease(clamp(age / 2.4)), rr = Math.sqrt(D.r1[i]) * col.r * grow, th = sl * 2.399;
-    o.x = d.x + col.x + Math.cos(th) * rr; o.y = d.y + col.y + Math.sin(th) * rr; o.a = th; o.l = 3 + D.r1[i] * 2; o.w = 1.3;
-    o.al = .8 * clamp(age / .4) * clamp((d.life - age) / 1); o.c = col.c; o.sn = -1; o.tail = 0; o.fray = 0;
-    return clamp(age / .3) * clamp((d.life - age) / .6);
-  }
-  return 0;
-}
-function planePos(age){ const pl = EG.plane, f = age / pl.dur; return [-EG.shapes.pw + (W + 2 * EG.shapes.pw) * f, H * .15 + Math.sin(age * .7) * 8]; }
-
-// the pipeline egg: reads stream through process boxes
-const NF_STEPS = ['FASTQC', 'TRIM', 'MAP', 'CALL', 'TYPE', 'REPORT'];
-function nfLayout(){
-  const x0 = mobile ? 24 : W * .4, x1 = W - (mobile ? 24 : W * .04), cy = mobile ? H * .32 : H * .5;
-  const span = (x1 - x0) / NF_STEPS.length, bw = Math.min(118, span * .8), bh = mobile ? 34 : 46;
-  return { x0, x1, cy, span, bw, bh, cx: NF_STEPS.map((_, n) => x0 + span * (n + .5)) };
-}
-function eggNF(i, T, o){
-  const nf = EG.nf; if (!nf) return 0;
-  const L = nfLayout(), z = D.z[i];
-  let p = (D.sx[i] + (T - nf.t0) * (.07 + .07 * z)) % 1;
-  if (nf.resume) p = .5 + p * .5;
-  const X = L.x0 + L.span * .5 + p * (L.x1 - L.x0 - L.span);
-  const n = Math.round((X - L.x0) / L.span - .5), inBox = Math.abs(X - L.cx[Math.max(0, Math.min(5, n))]) < L.bw / 2 - 4;
-  o.x = X; o.y = L.cy + (D.row[i] - .5) * 2 * (inBox ? L.bh * .36 : 2.5);
-  o.a = 0; o.l = inBox ? 5 : 7; o.w = 1.2; o.al = D.d[i] < (nf.resume ? .18 : .3) ? (inBox ? .32 : .75) : 0; o.c = C_BONE; o.sn = -1; o.tail = 0; o.fray = 0;
-  return nf.w;
-}
-
-function updateEggs(T, dt, ka, u){
-  const opening = ka === 0 && u < .05;
-  // cat
+// the cat and the bike keep to a strip that clears the headline: low on a wide screen, just above the text on a phone
+const groundY = h => phone ? H - 66 - caps[cur].offsetHeight - 14 - h / 2 : H * .84;
+const startCat = () => { if (!EG.cat) EG.cat = { age: 0, x: -80, dir: 1, dist: 0, state: 'walk', sit: 0 }; }, startBike = () => { if (!EG.bike) EG.bike = { age: 0, dur: phone ? 7 : 10 }; }, startPlane = () => { if (!EG.plane) EG.plane = { age: 0, dur: 7.5 }; };
+const planeAt = a => [-SH.pw + (W + 2 * SH.pw) * a / 7.5, H * .16 + Math.sin(a * .7) * 8];
+function stepExtras(dt){
   const c = EG.cat;
   if (c){
-    c.age += dt;
-    const near = mx > -1e4 && my > H * .5 && Math.abs(mx - c.x) < 320;
-    if (c.age > 16){ c.state = 'leave'; c.dir = 1; }
-    else if (c.state === 'sit'){ c.sitT -= dt; if (c.sitT < 0) c.state = 'walk'; }
-    else if (near && c.state !== 'leave'){ const d = mx - c.x; c.dir = d >= 0 ? 1 : -1; if (Math.abs(d) < 40){ c.state = 'sit'; c.sitT = 2.6; } else { c.state = 'chase'; c.x += c.dir * 120 * dt; c.dist += 120 * dt; } }
-    else { c.state = c.state === 'leave' ? 'leave' : 'walk'; c.x += c.dir * 46 * dt; c.dist += 46 * dt; if (c.x > W + 60) c.dir = -1; if (c.x < -60) c.dir = 1; }
-    if (c.state === 'leave'){ c.x += 70 * dt; c.dist += 70 * dt; }
-    c.w = clamp(c.age / .8) * (c.x > W + 140 ? 0 : 1);
-    if (c.x > W + 160 && c.state === 'leave') EG.cat = null;
+    c.age += dt; const near = my > H * .4 && Math.abs(mx - c.x) < 320; let v = 46;
+    if (c.age > 16){ c.state = 'leave'; c.dir = 1; v = 116; }
+    else if (c.state === 'sit'){ v = 0; if ((c.sit -= dt) < 0) c.state = 'walk'; }
+    else if (near){ const d = mx - c.x; c.dir = d >= 0 ? 1 : -1; if (Math.abs(d) < 40){ c.state = 'sit'; c.sit = 2.6; v = 0; } else v = 120; }
+    else if (c.x > W + 60) c.dir = -1; else if (c.x < -60) c.dir = 1;
+    c.x += c.dir * v * dt; c.dist += v * dt; if (c.state === 'leave' && c.x > W + 140) EG.cat = null;
   }
-  // airliner and contrail
-  const pl = EG.plane;
-  if (pl){ pl.age += dt; const [x, y] = planePos(Math.min(pl.age, pl.dur)); pl.x = x; pl.y = y; pl.vis = pl.age < pl.dur ? 1 : 0; if (pl.age > pl.dur + 3) EG.plane = null; }
-  // bike
-  const bk = EG.bike;
-  if (bk){ bk.age += dt; const v = (W + 2 * EG.shapes.bw) / bk.dur; bk.x = -EG.shapes.bw + bk.age * v; bk.dist = bk.age * v; bk.y = H * (mobile ? .6 : .8); bk.vis = clamp(bk.age / .4) * clamp((bk.dur - bk.age) / .4); if (bk.age > bk.dur) EG.bike = null; }
-  // dish
-  if (EG.dish && T - EG.dish.t0 > EG.dish.life) EG.dish = null;
-  // pipeline
-  const nf = EG.nf;
-  if (nf){ const a = T - nf.t0; nf.w = ease(clamp(a / .9)) * ease(clamp((nf.dur - a) / .9)); if (a > nf.dur) EG.nf = null; }
-  // gravity well
-  if (EG.hold){ const g = clamp((T - EG.hold.t0 - .35) / 1.2); EG.hold.g = g; if (g > .25 && !EG.hold.told){ EG.hold.told = true; found(11, 'Gravity well'); } }
-  // idle in the opening: the bike and cat wander through on their own
-  if (opening && !AP.on){ EG.idleOpen += dt; if (EG.idleOpen > 9 && !EG.bike && !EG.bikeDone){ EG.bike = { age: 0, dur: 10 }; EG.bikeDone = true; } if (EG.idleOpen > 4 && EG.idleOpen < 5 && !EG.cat && EG.found.size > 2) startCat(); }
-  else EG.idleOpen = 0;
+  if (EG.bike && (EG.bike.age += dt) > EG.bike.dur) EG.bike = null;
+  if (EG.plane && (EG.plane.age += dt) > EG.plane.dur + 3) EG.plane = null;
+  if (EG.dish && (EG.dish.age += dt) > 7) EG.dish = null;
+  // left alone at the opening: the bike rides through, and the cat may follow
+  if (cur === 0 && !playing && !reduce){ EG.idle += dt; if (EG.idle > 9 && !EG.rode){ EG.rode = true; startBike(); } if (EG.idle > 4 && EG.idle < 4.1 && EG.found.size > 2) startCat(); } else EG.idle = 0;
 }
-function startCat(){ if (EG.cat) return; EG.cat = { age: 0, x: -80, y: H * (mobile ? .66 : .84), dir: 1, dist: 0, state: 'walk', sitT: 0, w: 0 }; }
-
-// eggs drawn on the overlay
-function eggOverlay(T, t){
-  oc.globalAlpha = 1;
-  const f = EG.fact;
-  if (f){
-    const a = Math.max(0, T - f.t0), al = Math.max(.05, clamp(a / .4)) * clamp((5.5 - a) / .6);
-    if (a > 5.5) EG.fact = null; else {
-      const L = labels[f.g], w = mobile ? 200 : 250, x = clamp(L.x - w / 2, 12, W - w - 12);
-      const lines = wrapText(FACTS[f.g], w - 24, '500 13px Archivo, Arial, sans-serif'), h = 34 + lines.length * 17;
-      const y = L.y + 12 + h > H - 96 ? Math.max(12, L.y1 - h - 14) : L.y + 12;
-      oc.globalAlpha = al; oc.fillStyle = 'rgba(11,20,48,.92)'; oc.strokeStyle = ORGCSS[f.g];
-      oc.beginPath(); if (oc.roundRect) oc.roundRect(x, y, w, h, 10); else oc.rect(x, y, w, h); oc.fill(); oc.stroke();
-      oc.font = (CAST[f.g].it ? 'italic ' : '') + '700 13px Archivo, Arial, sans-serif'; oc.fillStyle = ORGCSS[f.g]; oc.textAlign = 'left'; oc.fillText(CAST[f.g].name, x + 12, y + 20);
-      oc.font = '500 13px Archivo, Arial, sans-serif'; oc.fillStyle = '#E8EEF0'; lines.forEach((l, n) => oc.fillText(l, x + 12, y + 39 + n * 17));
-    }
-  }
+function drawExtras(){
+  const T = clock, put = (list, col, al, w) => { lc.globalAlpha = al; lc.strokeStyle = col; lc.lineWidth = w; lc.beginPath(); for (const q of list){ lc.moveTo(q[0] - q[2] / 2, q[1]); lc.lineTo(q[0] + q[2] / 2, q[1]); } lc.stroke(); }, spin = (x, y, cx, cy, a) => { const dx = x - cx, dy = y - cy, C_ = Math.cos(a), S_ = Math.sin(a); return [cx + dx * C_ - dy * S_, cy + dx * S_ + dy * C_]; };
+  sc.clearRect(0, 0, W, H);
+  if (EG.aurora && !reduce){ sc.globalCompositeOperation = 'lighter';
+    [['63,208,201', .11, 0], ['126,220,138', .085, 1.7], ['180,155,255', .06, 3.1]].forEach(([rgb, a, p]) => { for (let k = 0; k < 3; k++){ const y0 = H * (.12 + k * .06), g = sc.createLinearGradient(0, y0 - 80, 0, y0 + 120); g.addColorStop(0, `rgba(${rgb},0)`); g.addColorStop(.5, `rgba(${rgb},${a / (k + 1)})`); g.addColorStop(1, `rgba(${rgb},0)`); sc.strokeStyle = g; sc.lineWidth = 70 - k * 15; sc.beginPath(); for (let x = 0; x <= W + 16; x += 16) sc.lineTo(x, y0 + Math.sin(x * .004 + T * .25 + p + k) * 40 + Math.sin(x * .011 - T * .4 + p) * 14); sc.stroke(); } });
+    sc.globalCompositeOperation = 'source-over'; }
+  const c = EG.cat;
+  if (c){ const sit = c.state === 'sit', y0 = c.y = groundY(SH.ch), body = [], tail = [];
+    for (const s of SH.cat){ let [x, y, l, g] = s; if (g > 1 && !sit){ const p = Math.sin(c.dist * .11) * (g === 2 ? 1 : -1); x += p * 3.5; y -= Math.max(0, p) * 2; } if (g === 1) [x, y] = spin(x, y, -SH.cw * .27, 0, Math.sin(T * (sit ? 6 : 3)) * (sit ? .45 : .25)); (g === 1 ? tail : body).push([c.x + x * c.dir, y0 + y + (sit ? 0 : Math.sin(c.dist * .22) * .8), l]); }
+    const w = clamp(c.age / .8); put(body, '#E8EEF0', .8 * w, 1.5); put(tail, '#B9CAD2', .8 * w, 1.5); }
+  const b = EG.bike;
+  if (b){ const v = (W + 2 * SH.bw) / b.dur, dist = b.age * v, x0 = b.x = -SH.bw + dist, y0 = b.y = groundY(SH.bh), frame_ = [], wheel = [];
+    for (const s of SH.bike){ let [x, y, l, g] = s; if (g) [x, y] = spin(x, y, SH.wh[g - 1][0], SH.wh[g - 1][1], dist / SH.wr); (g ? wheel : frame_).push([x0 + x, y0 + y, l]); }
+    const w = clamp(b.age / .4) * clamp((b.dur - b.age) / .4); put(frame_, '#E8EEF0', .9 * w, 1.6); put(wheel, '#8FA9B5', .9 * w, 1.5); }
+  const p = EG.plane;
+  if (p){ if (p.age < p.dur){ const [x0, y0] = planeAt(p.age); put(SH.plane.map(s => [x0 + s[0], y0 + s[1], s[2]]), '#E8EEF0', .85, 1.6); }
+    const bands = [[], [], [], []]; for (const [n, r_] of SH.trail){ const tau = n / SH.trail.length * 2.8, a = p.age - tau; if (a < 0 || a > p.dur) continue; const [x0, y0] = planeAt(a), e = SH.eng[n % 4]; bands[Math.min(3, Math.floor(tau / .7))].push([x0 + e[0] - 6 - (r_ - .5) * 6, y0 + e[1] + tau * 5 + Math.sin(tau * 3 + n) * tau * 2.5, 6 + tau * 3]); }
+    bands.forEach((q, k) => put(q, '#E8EEF0', .45 * (1 - (k + .5) / 4), 1.4 + k * .35)); }
   const d = EG.dish;
-  if (d){
-    const a = Math.max(0, T - d.t0), al = clamp(a / .4) * clamp((d.life - a) / .8);
-    oc.globalAlpha = al; oc.fillStyle = 'rgba(233,201,143,.07)'; oc.strokeStyle = 'rgba(232,238,240,.55)'; oc.lineWidth = 1.5;
-    oc.beginPath(); oc.arc(d.x, d.y, d.r, 0, TAU); oc.fill(); oc.stroke();
-    oc.beginPath(); oc.arc(d.x, d.y, d.r + 5, 0, TAU); oc.strokeStyle = 'rgba(232,238,240,.25)'; oc.stroke(); oc.lineWidth = 1;
-  }
-  const nf = EG.nf;
-  if (nf && nf.w > .01){
-    const L = nfLayout();
-    oc.globalAlpha = nf.w;
-    oc.font = '500 12px ui-monospace, Menlo, Consolas, monospace'; oc.fillStyle = '#7D96A2'; oc.textAlign = 'left';
-    oc.fillText(nf.resume ? '$ nextflow run pathogen-genomics -resume' : '$ nextflow run pathogen-genomics', L.x0, L.cy - L.bh / 2 - 22);
-    NF_STEPS.forEach((n, k) => {
-      const cached = nf.resume && k < 3, x = L.cx[k] - L.bw / 2, y = L.cy - L.bh / 2;
-      oc.strokeStyle = cached ? '#7EDC8A' : '#8FA9B5'; oc.lineWidth = 1.2;
-      oc.beginPath(); if (oc.roundRect) oc.roundRect(x, y, L.bw, L.bh, 8); else oc.rect(x, y, L.bw, L.bh); oc.stroke();
-      oc.font = '650 11px Archivo, Arial, sans-serif'; oc.fillStyle = cached ? '#7EDC8A' : '#E8EEF0'; oc.textAlign = 'center';
-      oc.fillText(n, L.cx[k], y - 7);
-      if (cached){ oc.font = '500 10px Archivo, Arial, sans-serif'; oc.fillText('cached', L.cx[k], y + L.bh + 14); }
-      if (k < 5){ const ax = x + L.bw + 3, bx2 = L.cx[k + 1] - L.bw / 2 - 3; oc.strokeStyle = '#34477A'; oc.beginPath(); oc.moveTo(ax, L.cy + L.bh * .5 + 6); oc.lineTo(bx2, L.cy + L.bh * .5 + 6); oc.stroke(); }
-    });
-    oc.lineWidth = 1;
-  }
-  const tip = EG.tip;
-  if (tip){
-    const a = Math.max(0, T - tip.t0), al = Math.max(.05, clamp(a / .2)) * clamp((3.6 - a) / .5);
-    if (a > 3.6) EG.tip = null; else {
-      const w = 206, h = 60, x = clamp(tip.x + 14, 8, W - w - 8), y = clamp(tip.y - h - 14, 8, H - h - 8);
-      oc.globalAlpha = al; oc.strokeStyle = SNPCSS[tip.k]; oc.lineWidth = 1.5; oc.beginPath(); oc.arc(tip.x, tip.y, 6, 0, TAU); oc.stroke(); oc.lineWidth = 1;
-      oc.fillStyle = 'rgba(11,20,48,.94)'; oc.strokeStyle = '#22305A'; oc.beginPath(); if (oc.roundRect) oc.roundRect(x, y, w, h, 8); else oc.rect(x, y, w, h); oc.fill(); oc.stroke();
-      oc.textAlign = 'left'; oc.font = '700 14px Archivo, Arial, sans-serif'; oc.fillStyle = '#E8EEF0'; oc.fillText(tip.head, x + 12, y + 21);
-      const hw = oc.measureText(tip.head + '  ').width; oc.font = '650 12px Archivo, Arial, sans-serif'; oc.fillStyle = SNPCSS[tip.k]; oc.fillText(tip.gene, x + 12 + hw, y + 21);
-      oc.font = '500 11px Archivo, Arial, sans-serif'; oc.fillStyle = '#B9CAD2'; oc.fillText(tip.l2, x + 12, y + 38);
-      oc.fillStyle = '#7D96A2'; oc.fillText(tip.l3, x + 12, y + 52);
-    }
-  }
-  // magnifier for the ACGT letters
-  if (EG.base && mx > -1e4){
-    const R0 = mobile ? 60 : 84, mag = 2.4;
-    oc.globalAlpha = 1; oc.save(); oc.beginPath(); oc.arc(mx, my, R0, 0, TAU); oc.fillStyle = 'rgba(11,20,48,.9)'; oc.fill(); oc.clip();
-    oc.font = '700 9px ui-monospace, Menlo, Consolas, monospace'; oc.textAlign = 'center'; oc.textBaseline = 'middle';
-    const lim = R0 / mag + 6;
-    for (let i = 0; i < N; i++){
-      const b = i * STRIDE, x = inst[b], y = inst[b + 1];
-      if (Math.abs(x - mx) > lim || Math.abs(y - my) > lim || inst[b + 5] < .08) continue;
-      const l = inst[b + 3], a = inst[b + 2], cells = Math.max(1, Math.floor(l / 3)), ca = Math.cos(a), sa = Math.sin(a);
-      for (let q = 0; q < cells; q++){
-        const s = (q + .5) * 3 - l / 2, px = mx + (x + ca * s - mx) * mag, py = my + (y + sa * s - my) * mag;
-        const hsh = (Math.sin(q * 12.9898 + D.r1[i] * 78.233) * 43758.5453) % 1, k = Math.floor(Math.abs(hsh) * 4) % 4;
-        oc.fillStyle = SNPCSS[k]; oc.fillText('ACGT'[k], px, py);
-      }
-    }
-    oc.restore(); oc.textBaseline = 'alphabetic';
-    oc.strokeStyle = '#E8EEF0'; oc.globalAlpha = .6; oc.beginPath(); oc.arc(mx, my, R0, 0, TAU); oc.stroke(); oc.globalAlpha = 1;
-  }
-  oc.globalAlpha = 1;
+  if (d){ const al = clamp(d.age / .4) * clamp((7 - d.age) / .8), grow = ease(clamp(d.age / 2.4)); lc.globalAlpha = al; lc.fillStyle = 'rgba(233,201,143,.08)'; lc.strokeStyle = 'rgba(232,238,240,.55)'; lc.lineWidth = 1.5; lc.beginPath(); lc.arc(d.x, d.y, d.r, 0, TAU); lc.fill(); lc.stroke(); lc.strokeStyle = 'rgba(232,238,240,.25)'; lc.beginPath(); lc.arc(d.x, d.y, d.r + 5, 0, TAU); lc.stroke();
+    d.col.forEach(q => { const n = Math.round(q.r * 4), L = []; for (let k = 0; k < n; k++){ const rr = Math.sqrt((k + .5) / n) * q.r * grow, th = k * 2.399; L.push([d.x + q.x + Math.cos(th) * rr, d.y + q.y + Math.sin(th) * rr, 3]); } put(L, q.c, .85 * al, 1.6); }); }
 }
-function wrapText(str, w, font){ oc.font = font; const out = []; let line = ''; str.split(' ').forEach(word => { const t2 = line ? line + ' ' + word : word; if (oc.measureText(t2).width > w && line){ out.push(line); line = word; } else line = t2; }); if (line) out.push(line); return out; }
-const SNPCSS = ['#3DBE7A', '#4A90E2', '#E07B39', '#E5484D'];
-
-// aurora behind the reads, late at night (or on request)
-function drawSky(t){
-  sc2.clearRect(0, 0, W, H);
-  if (!EG.aurora || reduce) return;
-  sc2.globalCompositeOperation = 'lighter';
-  const bands = [['63,208,201', .11, 0], ['126,220,138', .085, 1.7], ['180,155,255', .06, 3.1]];
-  bands.forEach(([rgb, a, ph]) => {
-    for (let k = 0; k < 3; k++){
-      sc2.beginPath();
-      const yb = H * (.12 + k * .06);
-      for (let x = 0; x <= W; x += 16){ const y = yb + Math.sin(x * .004 + t * .25 + ph + k) * 40 + Math.sin(x * .011 - t * .4 + ph) * 14; x ? sc2.lineTo(x, y) : sc2.moveTo(x, y); }
-      const g = sc2.createLinearGradient(0, yb - 80, 0, yb + 120);
-      g.addColorStop(0, `rgba(${rgb},0)`); g.addColorStop(.5, `rgba(${rgb},${a / (k + 1)})`); g.addColorStop(1, `rgba(${rgb},0)`);
-      sc2.strokeStyle = g; sc2.lineWidth = 70 - k * 15; sc2.stroke();
-    }
-  });
-  sc2.globalCompositeOperation = 'source-over';
+function tap(x, y){
+  hold = Math.min(hold, 0); const c = EG.cat, b = EG.bike, now = performance.now() / 1000;
+  if (c && Math.abs(x - c.x) < SH.cw * .5 && Math.abs(y - c.y) < SH.ch * .5){ ripple(x, y); found(8, 'Mrrp.'); return; }
+  if (b && Math.abs(x - b.x) < SH.bw * .5 && Math.abs(y - b.y) < SH.bh * .5){ found(10, 'Out for a ride: opening the Gear Up 4 CF page'); setTimeout(() => location.href = 'personal-projects/gearup4cf/', 1100); return; }
+  ripple(x, y); EG.clicks.push({ t: now, x, y }); EG.clicks = EG.clicks.filter(q => now - q.t < 1.6);
+  if (EG.clicks.length > 4 && EG.clicks.some(q => Math.hypot(q.x - x, q.y - y) > 60)){ EG.clicks = []; for (let k = 0; k < 9; k++) setTimeout(() => ripple(W * (.08 + Math.random() * .84), H * (.08 + Math.random() * .84)), 150 + k * 190); found(12, 'Chain reaction'); return; }
+  if (!EG.dish && EG.clicks.filter(q => now - q.t < .9 && Math.hypot(q.x - x, q.y - y) < 30).length > 2){ const r_ = phone ? 52 : 72; factEl.classList.remove('on'); EG.dish = { x, y, r: r_, age: 0, col: Array.from({ length: 7 }, (_, k) => { const a = k * 2.4 + Math.random(), q = Math.sqrt(Math.random()) * r_ * .62; return { x: Math.cos(a) * q, y: Math.sin(a) * q, r: 6 + Math.random() * 11, c: ['#E8EEF0', '#E9C98F', '#FFD166'][k % 3] }; }) }; found(5, 'Something is growing'); return; }
+  if (cur === 0 && u >= 1 && EG.clicks.length === 1){ const o = OPEN.findIndex(q => Math.hypot(q.x - x, q.y - y) < q.r); if (o >= 0) fact(o); else if (y < H * .2){ startPlane(); found(9, 'Cleared for take-off'); } }
 }
-
-// ---------- egg triggers ----------
-function sceneNow(){ const k = Math.min(SCENES.length - 1, Math.floor(pos)), u = clamp(pos - k); return u < .05 ? ORDER_X[k] : u > .95 ? ORDER_X[k + 1] : -1; }
-stage.addEventListener('pointerdown', e => {
-  if (e.target.closest('button')) return;
-  const T = performance.now() / 1000, x = (e.clientX - SR().left), y = (e.clientY - SR().top), sc = sceneNow();
-  holdT = 0;
-  EG.hold = { t0: T, g: 0 };
-  // a click on a cat or a bike
-  const c = EG.cat; if (c && Math.abs(x - c.x) < EG.shapes.cw * .5 && Math.abs(y - c.y) < EG.shapes.ch * .5){ ripples.push({ x, y, t0: T, amp: .5 }); found(8, 'Mrrp.'); return; }
-  const bk = EG.bike; if (bk && Math.abs(x - bk.x) < EG.shapes.bw * .5 && Math.abs(y - bk.y) < EG.shapes.bh * .5){ found(10, 'Out for a ride: opening the Gear Up 4 CF page'); setTimeout(() => { location.href = 'personal-projects/gearup4cf/'; }, 1100); return; }
-  // ripple chain: five quick clicks, spread around
-  EG.clicks.push({ t: T, x, y }); EG.clicks = EG.clicks.filter(q => T - q.t < 1.6);
-  const spread = EG.clicks.length >= 5 && Math.max(...EG.clicks.map(q => Math.hypot(q.x - x, q.y - y))) > 60;
-  if (spread){ EG.clicks = []; for (let j = 0; j < 16; j++) ripples.push({ x: W * (.08 + Math.random() * .84), y: H * (.08 + Math.random() * .84), t0: T + .15 + j * .11, amp: 1 }); found(12, 'Chain reaction'); }
-  // Petri dish: three clicks on the same spot
-  const recent = EG.clicks.filter(q => T - q.t < .7 && Math.hypot(q.x - x, q.y - y) < 30);
-  if (recent.length === 3 && !EG.dish){
-    const r = mobile ? 52 : 72, col = Array.from({ length: 7 }, (_, k) => { const a = k * 2.4 + Math.random(), rr = Math.sqrt(Math.random()) * r * .62; return { x: Math.cos(a) * rr, y: Math.sin(a) * rr, r: 6 + Math.random() * 11, c: [C_BONE, hex('#E9C98F'), hex('#FFD166')][k % 3] }; });
-    EG.dish = { x, y, r, col, t0: T, life: 7 }; found(5, 'Something is growing');
-  }
-  // the opening: pathogens burst into reads with a fact; the sky sends an airliner over
-  if (sc === 0 && (T - t0 - introStart) > 2.6){
-    const L = labels.find(L => x > L.x1 - 12 && x < L.x2 + 12 && y > L.y1 - 12 && y < L.y2 + 12);
-    if (L){ EG.burst[L.g] = T - t0; EG.fact = { g: L.g, t0: T }; found(1, 'Pathogen facts'); }
-    else if (y < H * .16 && !EG.plane){ EG.plane = { age: 0, dur: 7.5, x: -999, y: 0, vis: 0 }; found(9, 'Cleared for take-off'); }
-  }
-  if (EG.clicks.length >= 3 && T - EG.clicks[0].t < 1.6 && !EG.cat && EG.found.size >= 1 && Math.random() < .25) startCat();
-});
-addEventListener('pointerup', () => {
-  const h = EG.hold; EG.hold = null;
-  if (h && h.g > .3 && mx > -1e4) ripples.push({ x: mx, y: my, t0: performance.now() / 1000, amp: 1 + h.g * 2.2 });
-});
-stage.addEventListener('dblclick', e => {
-  const x = (e.clientX - SR().left), y = (e.clientY - SR().top); let best = -1, bd = 16;
-  for (let i = 0; i < N; i++){
-    const b = i * STRIDE; if (inst[b + 12] < 0 || inst[b + 14] < .08) continue;
-    const s = (inst[b + 12] - .5) * inst[b + 3], px = inst[b] + Math.cos(inst[b + 2]) * s, py = inst[b + 1] + Math.sin(inst[b + 2]) * s, d = Math.hypot(px - x, py - y);
-    if (d < bd){ bd = d; best = i; EG.tipPos = [px, py]; }
-  }
-  if (best < 0) return;
-  const k = inst[best * STRIDE + 13] | 0, others = [0, 1, 2, 3].filter(q => q !== k), sc = sceneNow(), T0 = performance.now() / 1000;
-  let tip = null;
-  if ((sc === 3 || sc === 4) && best >= NB){
-    if (D.gv[best] >= 0){
-      const v = G.VAR[D.gv[best]];
-      tip = { head: v.ref + ' → ' + v.alt, gene: v.lab || 'SNP', l2: 'H37Rv ' + v.p.toLocaleString('en-CA'), l3: v.minor ? 'allele frequency 31% · minority' : 'allele frequency 100% · 92×' };
-    } else if (D.gerr[best]){
-      const pos = Math.round(((wrapA(D.gth[best] + Math.PI / 2) + Math.PI) / TAU) * G.GL);
-      tip = { head: 'ACGT'[others[0]] + ' → ' + 'ACGT'[k], gene: 'sequencing error', l2: 'H37Rv ' + pos.toLocaleString('en-CA'), l3: '1 of ' + (80 + Math.floor(Math.random() * 20)) + ' reads · not called' };
-    }
-  } else if (sc === 11 && best >= NB && D.bv[best] >= 0){
-    const m = BR.SM[D.bv[best]];
-    tip = { head: m[1] + ' → ' + m[2], gene: m[3], l2: 'SARS-CoV-2 ' + m[0].toLocaleString('en-CA'), l3: 'Wuhan-Hu-1 coordinates' };
-  }
-  if (!tip){ const m = 24 + Math.floor(Math.random() * 40); tip = { head: 'ACGT'[others[Math.floor(Math.random() * 3)]] + ' → ' + 'ACGT'[k], gene: '', l2: 'illustrative read', l3: 'seen in ' + (m - Math.floor(Math.random() * 3)) + ' of ' + m + ' reads' }; }
-  EG.tip = Object.assign(tip, { x: EG.tipPos[0], y: EG.tipPos[1], t0: T0, k });
-  found(3, 'Mutation inspector');
-});
 addEventListener('keydown', e => {
-  if (e.metaKey || e.ctrlKey || e.altKey || e.key.length !== 1) return;
-  const ch = e.key.toLowerCase(); EG.keys = (EG.keys + ch).slice(-16);
-  clearTimeout(EG.gTimer);
-  const has = w => EG.keys.endsWith(w);
-  if (has('acgt')){ EG.base = !EG.base; EG.keys = ''; found(2, EG.base ? 'Sequence view: move over the reads' : 'Sequence view off'); return; }
-  if (has('-resume')){ EG.nf = { t0: performance.now() / 1000, dur: 8, resume: true, w: 0 }; found(7, 'Resumed: cached steps skipped'); EG.keys = ''; return; }
-  if (has('nextflow')){ EG.nf = { t0: performance.now() / 1000, dur: 8, resume: false, w: 0 }; found(7, 'nextflow run'); return; }
-  if (has('747')){ if (!EG.plane) EG.plane = { age: 0, dur: 7.5, x: -999, y: 0, vis: 0 }; found(9, 'Cleared for take-off'); EG.keys = ''; return; }
-  if (has('meow') || has('cat')){ startCat(); found(8, 'Here, kitty'); EG.keys = ''; return; }
-  if (has('bike') || has('ride')){ if (!EG.bike) EG.bike = { age: 0, dur: 10 }; found(10, 'Out for a ride'); EG.keys = ''; return; }
-  if (has('aurora') || has('night')){ EG.aurora = !EG.aurora; found(13, EG.aurora ? 'Northern lights' : 'Northern lights off'); EG.keys = ''; return; }
-  if (ch === 'g') EG.gTimer = setTimeout(() => { EG.gram = !EG.gram; found(4, EG.gram ? 'Gram stain: purple positive, pink negative' : 'Stain washed off'); }, 450);
+  if (e.metaKey || e.ctrlKey || e.altKey || e.key.length !== 1 || !inStory()) return;
+  EG.keys = (EG.keys + e.key.toLowerCase()).slice(-12); clearTimeout(EG.gT); const typed = w => EG.keys.endsWith(w) && !(EG.keys = '');
+  if (typed('747')){ startPlane(); found(9, 'Cleared for take-off'); } else if (typed('meow') || typed('cat')){ startCat(); found(8, 'Here, kitty'); } else if (typed('bike') || typed('ride')){ startBike(); found(10, 'Out for a ride'); }
+  else if (typed('nextflow')){ jump(BEATS.findIndex(b => b.step === 3)); found(7, 'nextflow run'); } else if (typed('aurora')){ EG.aurora = !EG.aurora; found(13, EG.aurora ? 'Northern lights' : 'Northern lights off'); }
+  else if (EG.keys.endsWith('g')) EG.gT = setTimeout(() => { EG.gram = !EG.gram; const P_ = '#9A7BFF', G_ = '#8FA9B5', C_ = EG.gram ? [G_, G_, G_, G_, '#FF7FB0', P_, P_, G_, '#FF7FB0', G_] : COL; gl.useProgram(P1.p); gl.uniform3fv(P1.u.uCol, C_.flatMap(hex)); found(4, EG.gram ? 'Gram stain: purple positive, pink negative, grey no stain' : 'Stain washed off'); }, 450);
 });
-{ const h = new Date().getHours(); if (h >= 21 || h < 5){ EG.aurora = true; setTimeout(() => found(13, 'Northern lights, for the night owls'), 4500); } }
+{ const h = new Date().getHours(); if ((h >= 21 || h < 5) && !reduce){ EG.aurora = true; setTimeout(() => found(13, 'Northern lights, for the night owls'), 1600); } }
 
-// ---------- frame ----------
-let cur;
-function frame(now){
-  const T = now / 1000;
-  if (t0 === null){ t0 = T; lastNow = T; }
-  const dt = Math.min(.05, T - lastNow); lastNow = T;
-  const t = reduce ? 0 : T - t0;
-  let tt = reduce ? 99 : T - t0 - introStart;
-
-  // the timeline follows the scroll position: each unit rests for 30%, then transitions
-  if (!document.hidden && SR().bottom < 1){ requestAnimationFrame(frame); return; }   // scrolled past: rest
-  apTick(dt, tt);
-  const P = progress(), Pk = Math.floor(P), fr = P - Pk;
-  pos = Math.min(NU - 1, Pk + ease(clamp((fr - .3) / .7)));
-  ended = P > NU - 2 + .3;
-  const k = Math.min(SCENES.length - 1, Math.floor(pos)), u = clamp(pos - k), ka = ORDER_X[k], kb = ORDER_X[k + 1];
-  const atRest = u < 1e-3 || u > 1 - 1e-3, kr = u > .5 ? k + 1 : k;
-  sceneT = atRest && kr === lastK ? sceneT + dt : 0; lastK = atRest ? kr : -1;
-  conv8 = pos < POS[8] - 1e-3 ? 0 : pos > POS[8] + 1e-3 ? 1 : ease(clamp((sceneT - .6) / 2.4));
-  const wS = id => id === ka ? 1 - u : id === kb ? u : 0;
-  pmx += ((mx > -1e4 ? mx / W - .5 : 0) - pmx) * .05; pmy += ((my > -1e4 ? my / H - .5 : 0) - pmy) * .05;
-
-  // ripples
-  ripples = ripples.filter(r => T - r.t0 < 2.6);
-  updateEggs(T, dt, ka, u);
-  const well = EG.hold && EG.hold.g > 0 && mx > -1e4 ? EG.hold.g : 0;
-
-  const sm = cur.init ? .2 : 1;
-  for (let i = 0; i < N; i++){
-    tgt(ka, i, t, tt, o1);
-    let o = o1;
-    if (u > 0){
-      tgt(kb, i, t, tt, o2);
-      const e = (i >= NB && ka === 1 && kb === 7) ? ease(u) : ease(clamp(u * 1.6 - D.d[i] * .6));
-      o1.x = lerp(o1.x, o2.x, e); o1.y = lerp(o1.y, o2.y, e); o1.l = lerp(o1.l, o2.l, e); o1.w = lerp(o1.w, o2.w, e);
-      o1.al = lerp(o1.al, o2.al, e); o1.a = o1.a + wrapA(o2.a - o1.a) * e; o1.tail = lerp(o1.tail, o2.tail, e); o1.fray = lerp(o1.fray, o2.fray, e);
-      if (e > .5){ o1.c = o2.c; o1.sn = o2.sn; o1.sp = o2.sp; o1.dot = o2.dot; }
-    }
-    if (i < NB){ const w = eggBg(i, T, EO); if (w > 0){ o.x = lerp(o.x, EO.x, w); o.y = lerp(o.y, EO.y, w); o.al = lerp(o.al, EO.al, w); o.l = lerp(o.l, EO.l, w); o.w = lerp(o.w, EO.w, w); o.a = w > .5 ? EO.a : o.a; if (w > .5){ o.c = EO.c; o.sn = -1; } } else if (EG.nf) o.al *= 1 - EG.nf.w * .7; }
-    else if (EG.nf){ const w = eggNF(i, T, EO); if (w > 0){ o.x = lerp(o.x, EO.x, w); o.y = lerp(o.y, EO.y, w); o.al = lerp(o.al, EO.al, w); o.l = lerp(o.l, EO.l, w); if (w > .5){ o.c = EO.c; o.sn = -1; o.tail = 0; o.fray = 0; o.a = 0; } } }
-    let x = o.x, y = o.y, al = o.al;
-    if (well > 0){
-      const dx = x - mx, dy = y - my, d = Math.sqrt(dx * dx + dy * dy) || 1, f = Math.exp(-d / 280), sh = 1 - well * .9 * f, rot = well * 2.4 * f;
-      const cr = Math.cos(rot), sr = Math.sin(rot);
-      x = mx + (dx * cr - dy * sr) * sh; y = my + (dx * sr + dy * cr) * sh; al *= 1 + well * f;
-    }
-    // pointer parting
-    if (!reduce && mx > -1e4){
-      const z = D.z[i], Rr = 105 + z * 70, dx = x - mx, dy = y - my, d2 = dx * dx + dy * dy;
-      if (d2 < Rr * Rr){ const d = Math.sqrt(d2) || 1, f = 1 - d / Rr, push = f * f * (18 + z * 46); x += dx / d * push; y += dy / d * push; al *= 1 + f * .6; }
-    }
-    // ripples
-    for (let r = 0; r < ripples.length; r++){
-      const R_ = ripples[r], age = T - R_.t0; if (age < 0) continue;
-      const dx = x - R_.x, dy = y - R_.y, d = Math.sqrt(dx * dx + dy * dy) || 1;
-      const g = Math.exp(-Math.pow((d - age * 560) / 55, 2)) * Math.exp(-age * 1.4);
-      if (g > .01){ const z = D.z[i], push = g * (30 + z * 44) * (R_.amp || 1); x += dx / d * push; y += dy / d * push; al += g * .6 * (.4 + z) * Math.min(1.6, R_.amp || 1); }
-    }
-    // smoothing (snaps when a stream wraps)
-    if (Math.abs(x - cur.x[i]) > W * .3){ cur.x[i] = x; cur.y[i] = y; cur.al[i] = 0; }
-    cur.x[i] += (x - cur.x[i]) * sm; cur.y[i] += (y - cur.y[i]) * sm; cur.al[i] += (al - cur.al[i]) * sm;
-    const b = i * STRIDE, c = EG.gram && (o.c === C_READ || o.c === C_BONE) ? (D.r1[i] < .5 ? C_PURP : C_PINK) : o.c;
-    inst[b] = cur.x[i]; inst[b+1] = cur.y[i]; inst[b+2] = o.a; inst[b+3] = o.l;
-    inst[b+4] = o.w * (mobile ? .85 : 1); inst[b+5] = Math.min(1, cur.al[i]); inst[b+6] = o.tail; inst[b+7] = o.fray;
-    inst[b+8] = c[0]; inst[b+9] = c[1]; inst[b+10] = c[2]; inst[b+11] = D.r1[i];
-    // mutation dots show on ordinary (grey/white) reads, brighter than the read itself so they stand out in the sea
-    const sn = o.sn !== undefined ? o.sn : D.snp[i], sp = o.sn !== undefined ? o.sp : D.spos[i], plain = o.c === C_READ || o.c === C_BONE || o.dot;
-    inst[b+12] = sn >= 0 && plain ? sp : -1; inst[b+13] = sn; inst[b+14] = sn >= 0 && plain ? Math.min(.95, cur.al[i] * (i < NB ? 3.2 : 2.4) + (i < NB ? 0 : .08)) : 0; inst[b+15] = 0;
-  }
-  cur.init = true;
-  // adapter fragments, weighted by QC scene presence
-  const wQC = wS(2);
-  const fo = {};
-  for (let j = 0; j < NF; j++){
-    const b = (N + j) * STRIDE;
-    if (wQC < .01){ inst[b+5] = 0; inst[b+12] = -1; inst[b+14] = 0; continue; }
-    frag(j, t, fo);
-    const fc = fo.q4 ? C_LOWQ : C_ADAPT;
-    inst[b] = fo.x; inst[b+1] = fo.y; inst[b+2] = fo.a; inst[b+3] = fo.l; inst[b+4] = fo.w; inst[b+5] = fo.al * wQC; inst[b+6] = fo.q4 ? 0 : 1; inst[b+7] = fo.q4 ? 1 : 0;
-    inst[b+8] = fc[0]; inst[b+9] = fc[1]; inst[b+10] = fc[2]; inst[b+11] = D.r1[N > 0 ? D.fragOf[j] : 0]; inst[b+12] = -1; inst[b+14] = 0;
-  }
-
-  gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
-  gl.uniform2f(U.res, W, H); gl.uniform1f(U.dpr, dpr); gl.uniform1f(U.baseMode, EG.base ? 1 : 0);
-  gl.bindBuffer(gl.ARRAY_BUFFER, ib);
-  gl.bufferData(gl.ARRAY_BUFFER, inst, gl.DYNAMIC_DRAW);
-  gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, N + NF);
-
-  drawSky(t);
-  overlay(wS, t, tt);
-  eggOverlay(T, t);
-  ui(k, u, tt);
-  requestAnimationFrame(frame);
+const PACE = .85;                                   // below 1 is quicker; scales how long every scene stays up
+function step(dt){
+  clock += reduce ? 0 : dt; const B = BEATS[cur];
+  if (u < 1) u = Math.min(1, u + dt / B.move); else if (playing){ hold += dt / PACE; if (hold > B.hold){ if (cur < BEATS.length - 1) jump(cur + 1); else setPlay(false); } }
+  const e = ease(u), go_ = (a, b) => a === b ? b : lerp(a, b, u);
+  cusN = go_(cus0, B.cus ? 1 : 0); flatN = lerp(flat0, B.flat, e); if (abN < 1) abN = Math.min(1, abN + dt / B.move);
+  if (B.cus){ cwN = cus0 < .02 ? B.cw : lerp(cw0, B.cw, e); if (B.prog && u > .6) progN = Math.min(1, progN + dt / B.prog / PACE); return; }
+  mixN = go_(mix0, B.mix); treeN = go_(tree0, B.tree); if (B.fl) flN = B.fl.map((q, i) => lerp(fl0[i], q, e));
+  now_ = B.tf.map((q, o) => { const r = {}; KEYS.forEach(k => r[k] = lerp(from[o][k], q[k], e)); return r; });
 }
-
-// ---------- overlay: labels, gate, quality profiles ----------
-function overlay(wS, t, tt){
-  oc.clearRect(0, 0, W, H);
-  // organism names
-  const w0 = ended ? 0 : wS(0) * (reduce ? 1 : clamp((tt - 2.2) / .8));
-  if (w0 > .01){
-    oc.textAlign = 'center';
-    labels.forEach(L => {
-      const g = L.g, dx = reduce ? 0 : Math.sin(t * .23 + g * 1.7) * 7, dy = reduce ? 0 : Math.cos(t * .19 + g * 2.3) * 6;
-      oc.font = (CAST[g].it ? 'italic ' : '') + '500 ' + (mobile ? 11 : 13) + 'px Archivo, Arial, sans-serif';
-      oc.globalAlpha = w0 * .9; oc.fillStyle = ORGCSS[g]; oc.fillText(CAST[g].name, L.x + dx, L.y + dy);
-    });
-  }
-  // QC gate
-  const w2 = wS(2);
-  if (w2 > .01){
-    const gx = gate.x, top = box.y + box.h * .1, bot = box.y + box.h * .9;
-    oc.globalAlpha = w2; oc.textAlign = 'left';
-    const grd = oc.createLinearGradient(gx - 14, 0, gx + 14, 0);
-    grd.addColorStop(0, 'rgba(255,209,102,0)'); grd.addColorStop(.5, 'rgba(255,209,102,.16)'); grd.addColorStop(1, 'rgba(255,209,102,0)');
-    oc.fillStyle = grd; oc.fillRect(gx - 14, top, 28, bot - top);
-    oc.strokeStyle = '#FFD166'; oc.lineWidth = 1; oc.setLineDash([3, 5]); oc.lineDashOffset = -t * 12;
-    oc.beginPath(); oc.moveTo(gx, top); oc.lineTo(gx, bot); oc.stroke(); oc.setLineDash([]);
-    oc.fillStyle = '#FFD166'; oc.font = '600 12px Archivo, Arial, sans-serif'; oc.textAlign = 'center';
-    oc.fillText('QC', gx, top - 10);
-    // per-base quality profiles
-    const pw = Math.min(150, box.w * .22), ph = 34, py = box.y + box.h * .04;
-    const prof = (x0, raw, label) => {
-      oc.textAlign = 'left'; oc.font = '500 11px Archivo, Arial, sans-serif'; oc.fillStyle = '#7D96A2'; oc.fillText(label, x0, py - 6);
-      oc.strokeStyle = '#22305A'; oc.beginPath(); oc.moveTo(x0, py + ph); oc.lineTo(x0 + pw, py + ph); oc.stroke();
-      oc.strokeStyle = raw ? '#8FA9B5' : '#E8EEF0'; oc.lineWidth = 1.4; oc.beginPath();
-      for (let j = 0; j <= 40; j++){
-        const s = j / 40, q = raw ? 36 - 20 * Math.pow(s, 2.6) - 7 * Math.exp(-s * 30) + Math.sin(j * 1.7 + t) * 1.2 : 36 - 2 * Math.pow(s, 2) + Math.sin(j * 1.3) * .5;
-        const xx = x0 + s * pw, yy = py + ph - (q - 8) / 32 * ph;
-        j ? oc.lineTo(xx, yy) : oc.moveTo(xx, yy);
-      }
-      oc.stroke(); oc.lineWidth = 1;
-    };
-    if (!mobile){ prof(box.x + box.w * .06, true, 'Per-base quality, raw'); prof(box.x + box.w * .62, false, 'After QC'); }
-    // legend
-    let lx = mobile ? box.x : box.x + box.w * .06; const ly = box.y + box.h + (mobile ? 18 : 6), lxShift = d => { lx += d; };
-    const item = (yy, color, frayed, text) => {
-      oc.strokeStyle = color; oc.lineWidth = 2.2; oc.setLineDash(frayed ? [2, 2] : []);
-      oc.beginPath(); oc.moveTo(lx, yy - 4); oc.lineTo(lx + 16, yy - 4); oc.stroke(); oc.setLineDash([]); oc.lineWidth = 1;
-      oc.fillStyle = '#B9CAD2'; oc.font = '500 13px Archivo, Arial, sans-serif'; oc.textAlign = 'left'; oc.fillText(text, lx + 24, yy);
-    };
-    const col2 = mobile ? 0 : 250, row2 = mobile ? 40 : 0;
-    item(ly, '#FF9F43', false, 'Adapter read-through trimmed');
-    item(ly + 20, '#7D96A2', true, "Low-quality 3′ ends trimmed");
-    lxShift(col2); item(ly + row2, '#7D96A2', true, 'Reads too short after trimming removed');
-    item(ly + row2 + 20, '#FF6FB5', false, 'Human reads removed'); lxShift(-col2);
-  }
-
-  // genome and typing (TB)
-  const wG = wS(3), wT = wS(4), wGT = wG + wT;
-  const txt = (str, x, y, size, color, align, weight, italic) => { oc.font = (italic ? 'italic ' : '') + (weight || 500) + ' ' + size + 'px Archivo, Arial, sans-serif'; oc.fillStyle = color; oc.textAlign = align || 'left'; oc.fillText(str, x, y); };
-  if (wGT > .01){
-    oc.globalAlpha = wGT * .6; oc.strokeStyle = '#E8EEF0'; oc.lineWidth = 1;
-    oc.beginPath(); oc.arc(G.cx, G.cy, G.R0, 0, TAU); oc.stroke();
-    const rot = t * .03;
-    oc.beginPath();
-    for (let j = 0; j < 44; j++){ const th = rot + j / 44 * TAU - Math.PI / 2, l = j % 11 === 0 ? 7 : 3; oc.moveTo(G.cx + Math.cos(th) * G.R0, G.cy + Math.sin(th) * G.R0); oc.lineTo(G.cx + Math.cos(th) * (G.R0 - l), G.cy + Math.sin(th) * (G.R0 - l)); }
-    oc.stroke();
-  }
-  if (wG > .01){
-    oc.globalAlpha = wG;
-    txt('M. tuberculosis', G.cx, G.cy - (mobile ? 14 : 20), mobile ? 12 : 15, '#E8EEF0', 'center', 650, true);
-    txt('H37Rv reference · 4.41 Mb', G.cx, G.cy, mobile ? 10 : 12, '#B9CAD2', 'center');
-    txt('Mean depth 92× · 99.1% ≥ 10×', G.cx, G.cy + (mobile ? 15 : 20), mobile ? 10 : 12, '#7D96A2', 'center');
-  }
-  if (wT > .01){
-    const rot = t * .03;
-    oc.globalAlpha = wT;
-    txt('Lineage 4', G.cx, G.cy - (mobile ? 22 : 34), mobile ? 15 : 19, '#E8EEF0', 'center', 750);
-    txt('Euro-American', G.cx, G.cy - (mobile ? 8 : 15), mobile ? 10 : 12, '#B9CAD2', 'center');
-    if (!mobile) G.VAR.filter(v => v.lab).forEach(v => {
-      const th = v.f * TAU - Math.PI / 2 + rot, r1 = G.rOut + 4, r2 = G.rOut + 20;
-      const ax = G.cx + Math.cos(th) * r1, ay = G.cy + Math.sin(th) * r1, bx = G.cx + Math.cos(th) * r2, by = G.cy + Math.sin(th) * r2;
-      oc.strokeStyle = v.minor ? '#FFB54D' : '#FF7A6B'; oc.lineWidth = 1; oc.beginPath(); oc.moveTo(ax, ay); oc.lineTo(bx, by); oc.stroke();
-      const right = Math.cos(th) >= 0, dy = Math.sin(th) > .6 ? 10 : Math.sin(th) < -.9 ? -26 : 0, X = bx + (right ? 6 : -6), al = right ? 'left' : 'right';
-      txt(v.lab, X, by + 2 + dy, 13, '#E8EEF0', al, 700, false);
-      txt(v.drug + (v.minor ? '' : ' resistance'), X, by + 17 + dy, 11, v.minor ? '#FFB54D' : '#FF7A6B', al, 600);
-      txt(v.minor ? '31% of reads · minority variant' : 'WHO catalogue: associated with resistance', X, by + 31 + dy, 10, v.minor ? '#FFB54D' : '#7D96A2', al);
-      if (v.minor) txt('possible heteroresistance', X, by + 44 + dy, 10, '#FFB54D', al);
-    });
-    const drugs = [['RIF', 1], ['INH', 1], ['EMB', 0], ['PZA', 0], ['FQ', 2]];
-    const cw = Math.min(44, (G.R0 * 1.7) / drugs.length), px = G.cx - drugs.length * cw / 2, py = G.cy + (mobile ? 12 : 18);
-    if (mobile) txt('RIF R · INH R', G.cx, py, 11, '#FF7A6B', 'center', 700);
-    else drugs.forEach(([d, r], n) => {
-      const x = px + n * cw;
-      const c_ = r === 1 ? '#FF7A6B' : r === 2 ? '#FFB54D' : '#34477A';
-      oc.strokeStyle = c_; oc.fillStyle = r === 1 ? 'rgba(255,122,107,.16)' : r === 2 ? 'rgba(255,181,77,.12)' : 'rgba(0,0,0,0)';
-      oc.beginPath(); if (oc.roundRect) oc.roundRect(x + 2, py - 13, cw - 4, 19, 9.5); else oc.rect(x + 2, py - 13, cw - 4, 19); oc.fill(); oc.stroke();
-      txt(d + (r === 1 ? ' R' : r === 2 ? ' *' : ' S'), x + cw / 2, py + 1, 10, r ? c_ : '#7D96A2', 'center', 650);
-    });
-    txt(mobile ? 'Genotypic MDR-TB' : 'Genotypic prediction: MDR-TB', G.cx, py + (mobile ? 18 : 26), mobile ? 10 : 11, '#FF7A6B', 'center', 650);
-  }
-  // many pathogens: CPO de novo, SARS-CoV-2 amplicons, influenza segments
-  const wB = wS(11);
-  if (wB > .01){
-    const fs = mobile ? .82 : 1, rot = t * .025;
-    oc.globalAlpha = wB * .55; oc.strokeStyle = '#E8EEF0'; oc.lineWidth = 1;
-    oc.beginPath(); oc.arc(BR.ccx, BR.ccy, BR.R0, 0, TAU); oc.stroke();
-    oc.beginPath(); oc.arc(BR.pcx, BR.pcy, BR.pr, 0, TAU); oc.stroke();
-    oc.beginPath(); oc.moveTo(BR.ax0, BR.yref); oc.lineTo(BR.ax1, BR.yref); oc.stroke();
-    BR.segs.forEach(g => { oc.beginPath(); oc.moveTo(g.x0, g.y + .5); oc.lineTo(g.x0 + g.len, g.y + .5); oc.stroke(); });
-    oc.globalAlpha = wB;
-    // CPO
-    const tx0 = Math.max(box.x, BR.ccx - BR.R0 * 1.9);
-    txt('Hybrid de novo assembly', tx0, box.y + 2, 15 * fs, '#7EDC8A', 'left', 700);
-    if (!mobile){ oc.strokeStyle = '#B49BFF'; oc.lineWidth = 2; oc.beginPath(); oc.moveTo(tx0, box.y + 16); oc.lineTo(tx0 + 18, box.y + 16); oc.stroke(); oc.lineWidth = 1; txt('long reads (nanopore)', tx0 + 24, box.y + 20, 11, '#B49BFF', 'left', 600); oc.strokeStyle = '#8FA9B5'; oc.beginPath(); oc.moveTo(tx0 + 150, box.y + 16); oc.lineTo(tx0 + 168, box.y + 16); oc.stroke(); txt('short reads (Illumina)', tx0 + 174, box.y + 20, 11, '#8FA9B5', 'left', 600); }
-    txt('Klebsiella pneumoniae', BR.ccx, BR.ccy - 4, 12 * fs, '#E8EEF0', 'center', 600, true);
-    txt('ST258 · chromosome', BR.ccx, BR.ccy + 12 * fs, 10 * fs, '#7D96A2', 'center');
-    if (!mobile) txt('Plasmid', BR.pcx + BR.pOut + 8, BR.pcy - 6, 11 * fs, '#B9CAD2', 'left', 600);
-    oc.font = 'italic 650 ' + Math.round(12 * fs) + 'px Archivo, Arial, sans-serif'; oc.fillStyle = '#FF9F43'; oc.textAlign = 'left';
-    const bx_ = mobile ? BR.pcx - 14 : BR.pcx + BR.pOut + 8, by_ = mobile ? BR.pcy + BR.pOut + 14 : BR.pcy + 9; oc.fillText('bla', bx_, by_); const bw_ = oc.measureText('bla').width;
-    txt('KPC-2', bx_ + bw_, by_ + 3, 10 * fs, '#FF9F43', 'left', 650);
-    if (!mobile) txt('carbapenemase', bx_, by_ + 15, 10, '#7D96A2', 'left');
-    // influenza
-    const f0 = BR.segs[0];
-    txt('Segment mapping', f0.x0 - (mobile ? 0 : 26), box.y + 2, 15 * fs, '#3FD0C9', 'left', 700);
-    txt('Influenza A(H5N1) · 2.3.4.4b', f0.x0 - (mobile ? 0 : 26), box.y + 18 * fs, 11 * fs, '#B9CAD2', 'left');
-    BR.segs.forEach(g => txt(g.name, g.x0 - 6, g.y + 4, 10 * fs, g.name === 'HA' || g.name === 'NA' ? '#3FD0C9' : '#7D96A2', 'right'));
-    if (!mobile){ const v = BR.FVAR[0], vx = f0.x0 + v.u * f0.len; oc.strokeStyle = '#E8EEF0'; oc.beginPath(); oc.moveTo(vx, f0.y + 3); oc.lineTo(vx, f0.y + 9); oc.stroke(); txt('PB2 E627K', vx + 4, f0.y + 14, 10, '#B9CAD2', 'left', 600); }
-    // SARS-CoV-2
-    const ly = BR.yref - BR.h - 12;
-    txt('Amplicon tiling', BR.ax0, ly - 16 * fs, 15 * fs, '#FF7A6B', 'left', 700);
-    txt('SARS-CoV-2 · 98 tiled ~400 bp amplicons, primer pools 1 and 2', BR.ax0, ly, 11 * fs, '#B9CAD2', 'left');
-    for (let j = 0; j < BR.nA; j++){
-      const a0 = BR.ax0 + j * BR.uw + 1, a1 = BR.ax0 + (j + 1 + BR.ovl) * BR.uw - 1, up = j % 2 === 0, yy = BR.yref + (up ? -BR.h - 3 : BR.h + 3);
-      oc.globalAlpha = wB * .45; oc.strokeStyle = up ? '#FF7A6B' : '#E9C98F';
-      oc.beginPath(); oc.moveTo(a0, yy + (up ? 2 : -2)); oc.lineTo(a0, yy); oc.lineTo(a1, yy); oc.lineTo(a1, yy + (up ? 2 : -2)); oc.stroke();
-    }
-    oc.globalAlpha = wB;
-    const dx0 = BR.ax0 + 14 * BR.uw - 2, dx1 = BR.ax0 + (15 + BR.ovl) * BR.uw + 2;
-    oc.strokeStyle = '#FF7A6B'; oc.setLineDash([3, 3]); oc.strokeRect(dx0, BR.yref - BR.h - 8, dx1 - dx0, 2 * BR.h + 16); oc.setLineDash([]);
-    if (!mobile){ txt('pool 1', BR.ax1 + 4, BR.yref - BR.h, 9, '#FF7A6B', 'left'); txt('pool 2', BR.ax1 + 4, BR.yref + BR.h + 6, 9, '#E9C98F', 'left'); }
-    txt(mobile ? 'Amplicon 15 dropout' : 'Amplicon 15 dropout · primer-site mismatch', Math.max(BR.ax0 + 60, (BR.g0 + BR.g1) / 2), BR.yref + BR.h + 22, 10 * fs, '#FF7A6B', mobile ? 'left' : 'center');
-    if (!mobile){ const sp = BR.ax1 - BR.ax0, s0 = BR.ax0 + 21563 / 29903 * sp, s1 = BR.ax0 + 25384 / 29903 * sp, sy = BR.yref + BR.h + 6; oc.strokeStyle = '#FF7A6B'; oc.beginPath(); oc.moveTo(s0, sy - 3); oc.lineTo(s0, sy); oc.lineTo(s1, sy); oc.lineTo(s1, sy - 3); oc.stroke(); txt('Spike', (s0 + s1) / 2, sy + 13, 10, '#FF7A6B', 'center', 600); }
-  }
-  // tree tips
-  const zoomOut = 1;
-  const wR = wS(5), wSg = wS(6) * zoomOut, wTr = wR + wSg;
-  if (wTr > .01){
-    T.tips.forEach(n => {
-      const inC = n.inC;
-      oc.globalAlpha = wTr; oc.fillStyle = wSg > .5 ? (inC ? '#FFD166' : '#34477A') : '#B9CAD2';
-      oc.beginPath(); oc.arc(n.x + 4, n.y, 2.4, 0, TAU); oc.fill();
-    });
-    const sm = T.sample;
-    oc.globalAlpha = wTr; oc.strokeStyle = '#E8EEF0'; oc.lineWidth = 1.2;
-    oc.beginPath(); oc.arc(sm.x + 4, sm.y, 7, 0, TAU); oc.stroke();
-    txt('This sample', sm.x + 16, sm.y + 4, mobile ? 11 : 13, '#E8EEF0', 'left', 650);
-    oc.globalAlpha = wR; txt('Each mark on a branch is one mutation', box.x + box.w * .03, box.y + box.h + (mobile ? 18 : 4), 12, '#7D96A2');
-  }
-  if (wSg > .01){
-    const cs = T.tips.filter(n => n.inC), yTop = cs[0].y - 8, yBot = cs[cs.length - 1].y + 8, bx = Math.max(...cs.map(n => n.x)) + (mobile ? 74 : 110);
-    oc.globalAlpha = wSg; oc.strokeStyle = '#FFD166'; oc.lineWidth = 1.2;
-    oc.beginPath(); oc.moveTo(bx - 6, yTop); oc.lineTo(bx, yTop); oc.lineTo(bx, yBot); oc.lineTo(bx - 6, yBot); oc.stroke();
-    const lx = Math.min(bx + 10, box.x + box.w - (mobile ? 90 : 150));
-    txt('Closely related', lx, (yTop + yBot) / 2 - 3, mobile ? 12 : 15, '#FFD166', 'left', 750);
-    txt('possible recent transmission', lx, (yTop + yBot) / 2 + 14, mobile ? 11 : 12, '#FFD166', 'left', 500);
-  }
-
-  // where the story is: one sample's result, or analysis across many samples
-  const tag = (label, w, color) => {
-    if (w < .01) return;
-    oc.globalAlpha = w; oc.font = '650 11px Archivo, Arial, sans-serif';
-    const tw = oc.measureText(label).width + 22, x = box.x, y = box.y - (mobile ? 30 : 40);
-    oc.strokeStyle = color; oc.fillStyle = 'rgba(11,20,48,.7)';
-    oc.beginPath(); if (oc.roundRect) oc.roundRect(x, y, tw, 22, 11); else oc.rect(x, y, tw, 22); oc.fill(); oc.stroke();
-    txt(label, x + 11, y + 15, 11, color, 'left', 650);
-  };
-  tag('Sample result · this sample only', wS(4), '#E8EEF0');
-  tag('Aggregate analysis · this sample with ' + (T.tips.length - 1) + ' other TB genomes', wS(5) + wS(6), '#FFD166');
-  // compute grid
-  const w7 = wS(7);
-  if (w7 > .01){
-    oc.lineWidth = 1;
-    for (let n = 0; n < TL.nT; n++){
-      const [x0, y0] = tileRect(n), st = tileStatus(n, t);
-      oc.globalAlpha = w7 * (st === 0 ? .35 : st === 1 ? .7 : .55);
-      oc.strokeStyle = st === 2 ? '#34477A' : st === 1 ? '#22305A' : '#1A2547';
-      oc.strokeRect(x0 + .5, y0 + .5, TL.tw - 1, TL.th - 1);
-      if (st === 2 && n !== TL.sampleTile){ oc.fillStyle = '#7EDC8A'; oc.beginPath(); oc.arc(x0 + TL.tw - 6, y0 + 6, 2, 0, TAU); oc.fill(); }
-      if (st === 1){ const p = ((t / 7 + TL.phase[n]) % 1 - .14) / .58; oc.fillStyle = '#8FA9B5'; oc.fillRect(x0 + 3, y0 + TL.th - 4, (TL.tw - 6) * clamp(p), 1.5); }
-    }
-    const [sx, sy] = tileRect(TL.sampleTile);
-    oc.globalAlpha = w7; oc.strokeStyle = '#FFD166'; oc.lineWidth = 1.5; oc.strokeRect(sx - 1.5, sy - 1.5, TL.tw + 3, TL.th + 3);
-    txt('This sample', sx + TL.tw / 2, sy - 8, mobile ? 11 : 12, '#FFD166', 'center', 650);
-    const ly = TL.reg.y + TL.reg.h + (mobile ? 22 : 26);
-    [['#1A2547', 'Queued'], ['#8FA9B5', 'Running'], ['#7EDC8A', 'Complete']].forEach(([c, l], n) => {
-      const lx = TL.reg.x + n * (mobile ? 90 : 110);
-      oc.fillStyle = c; oc.fillRect(lx, ly - 9, 10, 10); txt(l, lx + 16, ly, 12, '#B9CAD2');
-    });
-  }
-  // validation checks
-  const w8 = wS(8);
-  if (w8 > .01){
-    oc.globalAlpha = w8;
-    VL.rows.forEach((row, r) => txt(r === 0 ? 'Expected' : 'Run ' + r, VL.x0 - 12, row.y + 4, mobile ? 10 : 12, r === 0 ? '#E8EEF0' : '#7D96A2', 'right', r === 0 ? 650 : 500));
-    txt('Well-characterised reference sample, sequenced repeatedly', VL.x0, VL.rows[0].y - 18, mobile ? 10 : 12, '#7D96A2');
-    const g = clamp((conv8 - .7) / .3);
-    if (g > 0){
-      oc.globalAlpha = w8 * g * .5; oc.strokeStyle = '#7EDC8A'; oc.setLineDash([2, 4]);
-      VL.vpos.forEach(v => { const x = VL.x0 + v * VL.Lr; oc.beginPath(); oc.moveTo(x, VL.rows[0].y - 8); oc.lineTo(x, VL.rows[VL.rows.length - 1].y + 8); oc.stroke(); });
-      oc.setLineDash([]);
-    }
-    const cv = pos > POS[8] + 1e-3 ? 99 : sceneT;
-    const items = ['Accuracy against reference samples', 'Repeatability within runs', 'Reproducibility across runs and operators'];
-    const ly = box.y + box.h + (mobile ? 20 : 14);
-    items.forEach((l, n) => {
-      const a = clamp((cv - 1.2 - n * .55) / .35); if (a <= 0) return;
-      const lx = mobile ? box.x : box.x + n * box.w * .34, yy = mobile ? ly + n * 20 : ly;
-      oc.globalAlpha = w8 * a; oc.strokeStyle = '#7EDC8A'; oc.lineWidth = 2;
-      oc.beginPath(); oc.moveTo(lx, yy - 5); oc.lineTo(lx + 4, yy - 1); oc.lineTo(lx + 11, yy - 10); oc.stroke(); oc.lineWidth = 1;
-      txt(l, lx + 18, yy, mobile ? 11 : 13, '#E8EEF0');
-    });
-    const a = clamp((cv - 3.1) / .5);
-    if (a > 0){
-      const cx = box.x + box.w * (mobile ? .84 : .9), cy = mobile ? box.y + box.h + 50 : box.y + box.h * .46, r = mobile ? 30 : 46;
-      oc.globalAlpha = w8 * a; oc.strokeStyle = '#7EDC8A'; oc.lineWidth = 1.5;
-      oc.beginPath(); oc.arc(cx, cy, r * (1.25 - .25 * a), 0, TAU); oc.stroke();
-      oc.setLineDash([2, 3]); oc.beginPath(); oc.arc(cx, cy, r * (1.25 - .25 * a) - 5, 0, TAU); oc.stroke(); oc.setLineDash([]); oc.lineWidth = 1;
-      txt('Validated', cx, cy + 1, mobile ? 11 : 14, '#7EDC8A', 'center', 750);
-      txt('for accredited testing', cx, cy + (mobile ? 13 : 17), mobile ? 8 : 10, '#7EDC8A', 'center');
-    }
-  }
-  // knowledge translation
-  const w9 = wS(9);
-  if (w9 > .01){
-    oc.globalAlpha = w9;
-    txt('What the public health team receives', TX.x, TX.top - 18, mobile ? 11 : 13, '#7D96A2', 'left', 600);
-    const facts = ['Same strain', 'Recent transmission possible', 'Predicted resistance: rifampicin, isoniazid'];
-    facts.forEach((f_, n) => {
-      const yy = TX.bottom + 30 + (mobile ? n * 20 : 0), xx = mobile ? TX.x : TX.x + n * box.w * .3;
-      oc.fillStyle = '#FFD166'; oc.beginPath(); oc.arc(xx + 4, yy - 4, 3, 0, TAU); oc.fill();
-      txt(f_, xx + 14, yy, mobile ? 12 : 14, '#E8EEF0', 'left', 500);
-    });
-  }
-  // action: epidemic curve with the intervention
-  const w10 = wS(10);
-  if (w10 > .01){
-    oc.globalAlpha = w10; oc.strokeStyle = '#34477A'; oc.lineWidth = 1;
-    oc.beginPath(); oc.moveTo(EP.x0 - 4, EP.base + 1); oc.lineTo(EP.x1, EP.base + 1); oc.stroke();
-    for (let w = 0; w < EP.n; w++) if (w % 2 === 0) txt('M' + (w + 1), EP.x0 + (w + .5) * EP.pitch, EP.base + 16, 10, '#7D96A2', 'center');
-    txt('New linked cases per month', EP.x0, EP.base - EP.maxH - 26, mobile ? 11 : 12, '#7D96A2');
-    oc.strokeStyle = '#E8EEF0'; oc.setLineDash([4, 4]);
-    oc.beginPath(); oc.moveTo(EP.ivx, EP.base); oc.lineTo(EP.ivx, EP.base - EP.maxH - 8); oc.stroke(); oc.setLineDash([]);
-    txt('Genomic cluster reported', EP.ivx + 8, EP.base - EP.maxH + 4, mobile ? 11 : 13, '#E8EEF0', 'left', 650);
-    txt('contact investigation begins', EP.ivx + 8, EP.base - EP.maxH + (mobile ? 18 : 21), mobile ? 10 : 12, '#B9CAD2');
-    txt('New linked cases fall', EP.x0 + 11.3 * EP.pitch, EP.base - EP.unit * 2 - 10, mobile ? 11 : 13, '#E8EEF0', 'center', 600);
-  }
-  oc.globalAlpha = 1;
+function draw(){
+  const t = clock; px += ((mx > 0 ? mx / W - .5 : 0) - px) * .05; py += ((my > 0 ? my / H - .5 : 0) - py) * .05;
+  const f = camZ / (H / 2), n = 20, fr = 8000, pr = [f * H / W,0,0,0, 0,f,0,0, 0,0,(fr + n) / (n - fr),-1, 0,0,2 * fr * n / (n - fr),0];
+  // trees hold still and square to the screen; everything else drifts
+  const flat = 1 - flatN, v = rot((py * .1 + Math.sin(t * .21) * .02) * flat, (px * .16 + Math.sin(t * .16) * .035) * flat, 0); v[14] = -camZ; const vp = mul(pr, v);
+  const M = now_.map((q, o) => model({ ...q, rz: q.rz + (o < 4 ? 0 : Math.sin(t * .22 + o) * (BEATS[cur].tree ? 0 : BEATS[cur].step > 7 ? .05 : .16)), ry: q.ry + Math.sin(t * .3 + o * 1.3) * .07 * flat }));
+  gl.bindFramebuffer(gl.FRAMEBUFFER, FBO[0].f); gl.viewport(0, 0, cv.width, cv.height); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
+  gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); gl.useProgram(P1.p); gl.bindVertexArray(v1);
+  const U = P1.u; gl.uniformMatrix4fv(U.uVP, false, vp); const all = new Float32Array(144); M.forEach((m, o) => all.set(m, o * 16)); gl.uniformMatrix4fv(U.uM, false, all);
+  gl.uniform4fv(U.uO, now_.flatMap(q => [q.al, q.hl, q.wd, q.fr])); gl.uniform4fv(U.uP, now_.flatMap(q => [q.sn, q.bo, q.ds, q.tp]));
+  gl.uniform2f(U.res, W, H); gl.uniform2f(U.mouse, mx, H - my); gl.uniform4fv(U.box, box); gl.uniform4fv(U.rip, rip); gl.uniform1f(U.T, t); gl.uniform1f(U.uMix, mixN); gl.uniform1f(U.uTree, treeN); gl.uniform1f(U.uCus, cusN); gl.uniform1f(U.uAB, abN); gl.uniform1f(U.uProg, progN); gl.uniform1f(U.uLo, BEATS[cur].lo || 0); gl.uniform1f(U.uCw, cwN); gl.uniform3fv(U.uFl, flN); gl.uniform3fv(U.uRy, route.y); gl.uniform1f(U.uRh, route.h); gl.uniform1f(U.uFan, phone ? 1 : 0); gl.uniform1f(U.uDim, phone ? .8 : 1); gl.uniform1f(U.camZ, camZ); gl.uniform1f(U.dpr, dpr);
+  gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, N);
+  // soft glow, blurred at a third of the size
+  gl.disable(gl.BLEND); gl.bindVertexArray(v2); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, FBO[0].t); gl.generateMipmap(gl.TEXTURE_2D); gl.useProgram(PB.p); gl.uniform1i(PB.u.tex, 0); gl.viewport(0, 0, FBO[1].w, FBO[1].h);
+  [[1, 0, 1, 0], [2, 1, 0, 1], [1, 2, 1.4, 0], [2, 1, 0, 1.4], [1, 2, 1.9, 0], [2, 1, 0, 1.9]].forEach(([to, src, x, y]) => { gl.bindFramebuffer(gl.FRAMEBUFFER, FBO[to].f); gl.bindTexture(gl.TEXTURE_2D, FBO[src].t); gl.uniform2f(PB.u.d, x / FBO[1].w, y / FBO[1].h); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); });
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, cv.width, cv.height); gl.useProgram(PC.p); gl.uniform1i(PC.u.tex, 0); gl.uniform1i(PC.u.glow, 1);
+  gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, FBO[2].t); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, FBO[0].t); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  // labels and leader lines follow the genomes
+  lc.clearRect(0, 0, W, H); const a = clamp((u - .55) / .4);
+  BEATS[cur].labs.forEach(l => {
+    if (l.free){ l.el.style.transform = `translate(${l.x}px,${l.y}px) translate(${(l.ax || 0) * 100}%,${(l.ay || 0) * 100}%)`; return; } if (!l.at) return;
+    const p = project(vp, M[l.org], ANCH[l.at]);
+    if (l.x === undefined){ l.el.style.transform = `translate(${p[0] + (l.dx || 0)}px,${p[1] + (l.dy || 0)}px) translate(${(l.ax || 0) * 100}%,${(l.ay || 0) * 100}%)`; return; }
+    const w = l.el._w, h = l.el.offsetHeight, x = l.x + (l.ax || 0) * w; l.el.style.transform = `translate(${x}px,${l.y}px)`;
+    const sx = l.under ? x + w * l.ex : l.ex ? x + w + 6 : x - 6, sy = l.under ? l.y + h + 4 : l.y + 11;
+    lc.globalAlpha = a; lc.strokeStyle = '#FFD166'; lc.fillStyle = '#FFD166'; lc.lineWidth = 1.2; lc.beginPath(); lc.moveTo(sx, sy); lc.lineTo(p[0], p[1]); lc.stroke(); lc.beginPath(); lc.arc(p[0], p[1], 2.6, 0, TAU); lc.fill();
+  });
+  if (BEATS[cur].draw){ BEATS[cur].draw(lc, a, progN); lc.globalAlpha = 1; }
+  if (BEATS[cur].bracket){ const g = BEATS[cur].bracket, p0 = project(vp, M[MRSA], ANCH.c0), p1 = project(vp, M[MRSA], ANCH.c1), x = p0[0] + g; lc.globalAlpha = a; lc.strokeStyle = '#FFD166'; lc.lineWidth = 1.4; lc.beginPath(); lc.moveTo(x - 6, p0[1] - 5); lc.lineTo(x, p0[1] - 5); lc.lineTo(x, p1[1] + 5); lc.lineTo(x - 6, p1[1] + 5); lc.stroke(); }
+  const sb = BEATS[cur].bar;
+  if (sb){ lc.globalAlpha = a; lc.strokeStyle = '#E8EEF0'; lc.lineWidth = 1.5; lc.beginPath(); lc.moveTo(sb[0], sb[1] - 4); lc.lineTo(sb[0], sb[1] + 4); lc.moveTo(sb[0], sb[1]); lc.lineTo(sb[0] + sb[2], sb[1]); lc.moveTo(sb[0] + sb[2], sb[1] - 4); lc.lineTo(sb[0] + sb[2], sb[1] + 4); lc.stroke(); }
+  lc.globalAlpha = 1; drawExtras(); lc.globalAlpha = 1;
 }
-
-function ui(k, u, tt){
-  const idx = Math.round(k + u), atOpen = idx === 0 || idx === NU - 1, nearOpen = k + u < .25 || k + u > NU - 1.25;
-  hero.classList.toggle('on', nearOpen && (ended || tt > 2.4));
-  hint.classList.toggle('on', nearOpen && (ended || (!mobile && tt > 3.2)));
-  const ht = ended ? 'Scroll to explore ↓  ·  Press Replay to watch again' : hintText;
-  if (hint.textContent !== ht) hint.textContent = ht;
-  caps.forEach((c, j) => c.classList.toggle('on', idx === j + 1 && idx < NU - 1 && Math.abs(k + u - idx) < .25));
-  dots.forEach((d, j) => d.setAttribute('aria-current', j === idx));
-  lbl.textContent = idx < SCENES.length ? SCENES[idx] : '';
-  const sc = ORDER_X[idx];
-  simEl.style.opacity = mobile || sc === 2 ? 0 : '';
-  if (nav){ nav.classList.toggle('scrolled', k + u > .5 && !ended || scrollY > story.offsetTop + span() - 10); nav.classList.toggle('solid', scrollY > story.offsetTop + span() - 10); }
+let last = null, want = 0, wantT = 0, slow = 0;
+function frame(ms){
+  if (dead) return; requestAnimationFrame(frame);
+  const t = ms / 1000, end = story.offsetTop + span();
+  nav.classList.toggle('solid', scrollY > end - 10); nav.classList.toggle('scrolled', cur > 0 || scrollY > end - 10);
+  if (stage.getBoundingClientRect().bottom < 1){ last = null; if (playing) setPlay(false); return; }        // scrolled past: rest
+  const real = last === null ? 0 : t - last, dt = Math.min(.12, real); last = t;
+  // slow graphics: draw at a lower resolution rather than stutter
+  slow = real > .034 && real < .5 ? slow + 1 : Math.max(0, slow - 2);
+  if (slow > 45 && sharp > 1){ sharp = sharp > 1.5 ? 1.5 : 1; slow = 0; const d = Math.min(sharp, devicePixelRatio || 1); if (d !== dpr){ dpr = d; sizeCanvases(); } }
+  const k = atScroll(); if (k !== want){ want = k; wantT = t; }
+  if (k !== cur && !skipping && t - wantT > .06){ takeOver(); go(k); }
+  step(dt); stepExtras(dt); draw();
+  const open = cur === 0 && u >= 1, over = cur === BEATS.length - 1 && !playing && u >= 1; hint.classList.toggle('on', !phone && (open || over));
+  const say = over ? 'Scroll to explore ↓' : hint.dataset.open; if (hint.textContent !== say) hint.textContent = say;
 }
-
-let rt; addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(layout, 150); });
-document.fonts.load('800 100px Archivo').finally(() => { layout(); requestAnimationFrame(frame); });
+// a phone's address bar sliding away must not restart anything, so only a real change of size counts
+let rt; addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => { if (dead || (stage.clientWidth === W && stage.clientHeight === H)) return; const s = BEATS[cur].step, away = scrollY > story.offsetTop + span() + 4; setHeight(); layout(); makeExtras(); now_ = null; const k = BEATS.findIndex(b => b.step === s); go(k, true); if (!away) jump(k); }, 150); });
+Promise.race([document.fonts.load('800 40px Archivo'), new Promise(r => setTimeout(r, 1500))]).catch(() => {}).finally(() => {
+  layout(); makeExtras(); const k = atScroll(); if (scrollY > story.offsetTop + 8) playing = false;
+  if (k === 0 && !reduce){ go(1, true); go(0); } else go(k, true);      // from the top: loose reads gather into the eight pathogens
+  setPlay(playing); requestAnimationFrame(frame);
+});
 })();

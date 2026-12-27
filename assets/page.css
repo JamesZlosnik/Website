@@ -7,7 +7,8 @@ nav.top{display:flex;justify-content:flex-start;align-items:center;flex-wrap:wra
 nav.top .mark{font-weight:700;font-stretch:115%;text-decoration:none}
 nav.top ul{margin-left:auto;display:flex;gap:clamp(14px,2.4vw,30px);list-style:none}
 nav.top ul a{text-decoration:none;color:var(--muted);transition:color .2s}
-nav.top ul a:hover,nav.top ul a[aria-current=page]{color:var(--bone)}
+nav.top ul a:hover,nav.top ul a[aria-current=page],nav.top ul a[aria-current=true]{color:var(--bone)}
+@media (max-width:640px){nav.top ul{gap:14px;font-size:14px}nav.top li.wide{display:none}}
 main{flex:1;padding:clamp(72px,12vw,160px) var(--pad);max-width:900px}
 .eyebrow{color:var(--signal);font-size:15px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;margin-bottom:18px}
 h1{font-size:clamp(44px,6vw,88px);font-weight:800;font-stretch:118%;line-height:.98;letter-spacing:-.015em;margin-bottom:28px}
