@@ -11,11 +11,11 @@ Personal website of Dr. James Zlosnik: public health pathogen bioinformatics, pu
 | `index.html` | Home page, with the interactive opening animation |
 | `about/` | About |
 | `publications/` | Publications |
-| `vignettes/` | Vignettes (coming soon) |
-| `writing/` | Writing (coming soon) |
+| `vignettes/` | Vignettes (hidden from the menus until the first piece is ready) |
+| `writing/` | Writing (hidden from the menus until the first piece is ready) |
 | `personal-projects/gearup4cf/` | The Gear Up 4 CF ride |
 | `personal-projects/aviation/` | Aviation, including *Crossing in the Dark* (North Atlantic Tracks) |
-| `assets/` | Shared styles, the theme switch, and the opening animation (`intro.js`, `intro.css`) |
+| `assets/` | Shared styles, the theme switch, and the opening animation (`intro.js`, `intro.css`), the link preview image (`preview.jpg`) and the tab icons |
 
 The site is plain HTML, CSS and JavaScript with no build step, served by GitHub Pages from the `master` branch.
 
