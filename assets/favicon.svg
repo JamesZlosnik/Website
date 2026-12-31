@@ -1,7 +1,1 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-<rect width="64" height="64" rx="14" fill="#0B1430"/>
-<g fill="none" stroke-width="10">
-<circle cx="32" cy="32" r="18" stroke="#3FD0C9" pathLength="360" stroke-dasharray="70 20 70 20 70 110" stroke-dashoffset="-10"/>
-<circle cx="32" cy="32" r="18" stroke="#FFD166" pathLength="360" stroke-dasharray="70 290" stroke-dashoffset="-280"/>
-</g>
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#0B1430"/><path d="M5 37H15M15 22.5V52H40M13 22.500H27M27 14V33H40M25 14H40" fill="none" stroke="#E8EEF0" stroke-width="4" stroke-linejoin="miter"/><path d="M47 14.5L56.4 18.4M47 14.5L50.9 23.9M47 14.5L43.1 23.9M47 14.5L37.6 18.4M47 14.5L37.6 10.6M47 14.5L43.1 5.1M47 14.5L50.9 5.1M47 14.5L56.4 10.6" stroke="#FF7A6B" stroke-width="1.7"/><g fill="#FF7A6B"><circle cx="47" cy="14.5" r="7"/><circle cx="56.4" cy="18.4" r="1.8"/><circle cx="50.9" cy="23.9" r="1.8"/><circle cx="43.1" cy="23.9" r="1.8"/><circle cx="37.6" cy="18.4" r="1.8"/><circle cx="37.6" cy="10.6" r="1.8"/><circle cx="43.1" cy="5.1" r="1.8"/><circle cx="50.9" cy="5.1" r="1.8"/><circle cx="56.4" cy="10.6" r="1.8"/></g><rect x="37.0" y="27.5" width="22" height="12" rx="6.0" fill="#7EDC8A" transform="rotate(0 48 33.5)"/><circle cx="45" cy="52" r="7" fill="#B49BFF"/><circle cx="52.3" cy="45.9" r="4.5" fill="#B49BFF"/></svg>
